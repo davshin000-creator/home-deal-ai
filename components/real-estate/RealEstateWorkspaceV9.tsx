@@ -288,7 +288,7 @@ export default function RealEstateWorkspaceV9() {
   return (
     <section
       aria-labelledby="nestrova-property-workspace-title"
-      className="w-full overflow-hidden rounded-[28px] border border-white/10 bg-[#0d151f] text-white shadow-[0_20px_70px_rgba(0,0,0,0.18)]"
+      className="nestrova-v10c-explore w-full overflow-hidden rounded-[28px] border border-white/10 bg-[#0d151f] text-white shadow-[0_20px_70px_rgba(0,0,0,0.18)]"
     >
       <div className="px-5 pb-8 pt-6 sm:px-8 sm:pt-8 lg:px-10">
         {!isSignedIn && (
@@ -315,7 +315,7 @@ export default function RealEstateWorkspaceV9() {
           </div>
         )}
 
-        <header className="max-w-3xl">
+        <header className="nestrova-v10c-hero max-w-3xl">
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#7edfd1]">
             Real Estate Intelligence
           </p>
@@ -379,7 +379,7 @@ export default function RealEstateWorkspaceV9() {
         <form
           onSubmit={(event) => void search(event)}
           role="search"
-          className="mt-8 grid gap-3 rounded-[20px] border border-white/10 bg-white/[0.035] p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_110px_minmax(0,0.9fr)_auto] xl:items-end"
+          className="nestrova-v10c-search mt-8 grid gap-3 rounded-[20px] border border-white/10 bg-white/[0.035] p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_110px_minmax(0,0.9fr)_auto] xl:items-end"
         >
           <label className="block min-w-0">
             <span className="mb-2 block text-xs font-medium text-slate-300">
@@ -423,7 +423,7 @@ export default function RealEstateWorkspaceV9() {
               onChange={(event) => setMaxPrice(event.target.value)}
               className="h-12 w-full rounded-xl border border-white/10 bg-[#101a25] px-3 text-sm text-white outline-none focus:border-[#6dd6c7]"
             >
-              <option value="" disabled>Select maximum price</option>
+              <option value="" disabled>Select price</option>
               <option value="500000">$500,000</option>
               <option value="750000">$750,000</option>
               <option value="1000000">$1,000,000</option>
@@ -447,7 +447,7 @@ export default function RealEstateWorkspaceV9() {
           AI-analyzed research, not verified live MLS listings.
         </p>
 
-        <div className="mt-8 grid min-w-0 gap-5 xl:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)]">
+        <div className="nestrova-v10c-results-layout mt-8 grid min-w-0 gap-5 xl:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)]">
           <section
             aria-label="Property research results"
             aria-live="polite"

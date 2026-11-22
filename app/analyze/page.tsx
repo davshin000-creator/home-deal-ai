@@ -739,7 +739,7 @@ const resultLocation = result
   </div>
 ) : null}
 
-            <div className={`grid gap-3 md:grid-cols-6 ${result ? "mt-5" : "mt-8"}`}>
+            <div className={`nestrova-v10c-form-grid grid gap-3 md:grid-cols-6 ${result ? "mt-5" : "mt-8"}`}>
               <div className="md:col-span-3">
                 <AddressAutocomplete
                   value={address}
@@ -747,12 +747,28 @@ const resultLocation = result
                 />
               </div>
               <input className={`rounded-2xl border border-white/10 bg-black/25 px-4 text-sm font-semibold text-white outline-none placeholder:text-white/25 focus:border-white/25 ${result ? "h-12" : "h-14"}`} placeholder="Listing price" value={listingPrice} onChange={(e) => setListingPrice(e.target.value)} />
+              <div className="nestrova-v10c-mobile-goal md:hidden">
+  <label className="mb-2 block text-sm font-semibold text-white/70">
+    What is your goal?
+  </label>
+
+  <select
+    value={analysisGoal}
+    onChange={(e) => setAnalysisGoal(e.target.value)}
+    className="h-12 w-full rounded-2xl border border-white/10 bg-black/25 px-4 text-white outline-none"
+  >
+    <option value="investment">Investment Property</option>
+    <option value="primary_home">Primary Residence</option>
+    <option value="comparison">Compare Homes</option>
+    <option value="research">Just Researching</option>
+  </select>
+</div>
               <button onClick={analyzeProperty} disabled={loading} className={`rounded-2xl bg-emerald-300 px-5 text-sm font-bold text-black shadow-[0_18px_60px_rgba(110,231,183,0.12)] transition hover:-translate-y-0.5 hover:bg-emerald-200 disabled:cursor-not-allowed disabled:bg-white/[0.07] disabled:text-white/25 disabled:shadow-none disabled:hover:translate-y-0 md:col-span-2 ${result ? "h-12" : "h-14"}`}>
                 {loading ? "Analyzing..." : "Analyze"}
               </button>
             </div>
 
-<div className={result ? "mt-4" : "mt-6"}>
+<div className={result ? "mt-4 hidden md:block" : "mt-6 hidden md:block"}>
   <label className="mb-2 block text-sm font-semibold text-white/70">
     What is your goal?
   </label>

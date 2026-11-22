@@ -1087,3 +1087,228 @@ main.nestrova-analysis-editorial
     overflow-wrap: anywhere;
   }
 }
+/* NESTROVA_V10C2_MOBILE_ONLY */
+@media (max-width: 767px) {
+  .nestrova-v10c-explore {
+    border-radius: 18px;
+  }
+
+  .nestrova-v10c-explore > div {
+    padding: 14px 12px 20px;
+  }
+
+  .nestrova-v10c-hero > p:first-child {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+  }
+
+  .nestrova-v10c-hero h1 {
+    margin-top: 7px;
+    font-size: clamp(1.65rem, 7vw, 1.9rem);
+    line-height: 1.13;
+    letter-spacing: -0.045em;
+  }
+
+  .nestrova-v10c-hero > p:last-child {
+    margin-top: 8px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .nestrova-v10c-explore [role="tablist"] {
+    gap: 7px;
+    margin-top: 14px;
+  }
+
+  .nestrova-v10c-explore #nestrova-explore-tab,
+  .nestrova-v10c-explore #nestrova-guide-tab {
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+
+  .nestrova-v10c-search {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 9px;
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 15px;
+  }
+
+  .nestrova-v10c-search > label:first-of-type {
+    grid-column: 1 / -1;
+  }
+
+  .nestrova-v10c-search > button[type="submit"] {
+    grid-column: 1 / -1;
+    min-height: 44px;
+  }
+
+  .nestrova-v10c-search label {
+    min-width: 0;
+  }
+
+  .nestrova-v10c-search label span {
+    margin-bottom: 5px;
+  }
+
+  .nestrova-v10c-search input,
+  .nestrova-v10c-search select {
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .nestrova-v10c-results-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 14px;
+  }
+
+  .nestrova-v10c-results-layout > :last-child {
+    order: 0;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nestrova-v10c-results-layout > :first-child {
+    order: 1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nestrova-v10c-form-grid {
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .nestrova-v10c-form-grid > * {
+    min-width: 0;
+  }
+
+  .nestrova-v10c-form-grid input,
+  .nestrova-v10c-form-grid button {
+    min-height: 46px;
+  }
+
+  .nestrova-v10c-form-grid input,
+  .nestrova-v10c-mobile-goal select {
+    font-size: 16px;
+  }
+
+  .nestrova-v10c-mobile-goal label {
+    margin-bottom: 6px;
+    font-size: 12px;
+  }
+
+  .nestrova-v10c-mobile-goal select {
+    width: 100%;
+    min-width: 0;
+    height: 46px;
+  }
+}
+/* NESTROVA_V10C3_MOBILE_FIX */
+@media (max-width: 767px) {
+  .nestrova-v10c-explore {
+    border-radius: 18px;
+  }
+
+  .nestrova-v10c-explore > div {
+    padding: 12px 12px 18px;
+  }
+
+  .nestrova-v10c-explore .nestrova-v10c-hero h1 {
+    margin-top: 6px;
+    font-size: clamp(1.5rem, 6vw, 1.75rem);
+    line-height: 1.12;
+    letter-spacing: -0.04em;
+  }
+
+  .nestrova-v10c-explore .nestrova-v10c-hero > p:last-child {
+    display: none;
+  }
+
+  .nestrova-v10c-explore [role="tablist"] {
+    margin-top: 12px;
+    gap: 8px;
+  }
+
+  .nestrova-v10c-explore #nestrova-explore-tab,
+  .nestrova-v10c-explore #nestrova-guide-tab {
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+
+  .nestrova-v10c-explore .nestrova-v10c-search {
+    display: grid;
+    grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
+    gap: 9px;
+    margin-top: 12px;
+    padding: 10px;
+    border-radius: 15px;
+    align-items: end;
+  }
+
+  .nestrova-v10c-search > label:nth-of-type(1) {
+    grid-column: 1 / -1;
+  }
+
+  .nestrova-v10c-search > label:nth-of-type(2) {
+    grid-column: 1 / 2;
+  }
+
+  .nestrova-v10c-search > label:nth-of-type(3) {
+    grid-column: 2 / 3;
+  }
+
+  .nestrova-v10c-search > button[type="submit"] {
+    grid-column: 1 / -1;
+    min-height: 44px;
+  }
+
+  .nestrova-v10c-search label {
+    display: block;
+    min-width: 0;
+  }
+
+  .nestrova-v10c-search label > span {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 11px;
+    line-height: 1.3;
+  }
+
+  .nestrova-v10c-search input,
+  .nestrova-v10c-search select {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    padding-left: 10px;
+    padding-right: 10px;
+    font-size: 16px;
+  }
+
+  .nestrova-v10c-explore .nestrova-v10c-results-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 14px;
+    min-width: 0;
+  }
+
+  .nestrova-v10c-explore .nestrova-v10c-results-layout > :last-child {
+    order: 0;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .nestrova-v10c-explore .nestrova-v10c-results-layout > :first-child {
+    order: 1;
+    min-width: 0;
+    width: 100%;
+  }
+}
