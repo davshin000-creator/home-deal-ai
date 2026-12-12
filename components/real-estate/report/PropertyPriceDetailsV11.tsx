@@ -1,0 +1,97 @@
+"use client";
+
+import {
+  readPriceEvidence,
+  priceUSD
+} from "@/lib/real-estate/price-evidence-display";
+
+const tile =
+  "min-w-0 rounded-xl border border-white/10 bg-[#101e2c] p-4";
+
+export default function PropertyPriceDetailsV11({
+  result,
+  formatPrice
+}:{
+  result:unknown;
+  formatPrice:(value:number)=>string;
+}) {
+  const p=readPriceEvidence(result);
+
+  const display=(v:number|null)=>
+    v===null ? "Not available" :
+    p.usesUSD ? priceUSD(v) : formatPrice(v);
+
+  return (
+    <>
+      <div className={tile}>
+        <dt className="text-xs text-slate-400">
+          {p.listing
+            ? p.listing.fresh
+              ? "Observed asking price"
+              : "Last observed asking price"
+            : "Analysis input price"}
+        </dt>
+        <dd className="mt-2 break-words text-lg font-semibold text-white">
+          {display(p.listing?.amount ?? p.input)}
+        </dd>
+        <dd className="mt-2 text-xs leading-5 text-slate-400">
+          {p.listing
+            ? "RentCast - last seen " + p.listing.lastSeen +
+              (p.listing.fresh ? "" : " - refresh required")
+            : "Active listing price not independently verified."}
+        </dd>
+      </div>
+
+      <div className={tile}>
+        <dt className="text-xs text-slate-400">
+          Estimated market value
+        </dt>
+        <dd className="mt-2 break-words text-lg font-semibold text-white">
+          {display(p.market)}
+        </dd>
+        {p.range && (
+          <dd className="mt-2 text-xs text-slate-300">
+            {priceUSD(p.range[0])} - {priceUSD(p.range[1])}
+          </dd>
+        )}
+        <dd className="mt-2 text-xs leading-5 text-slate-400">
+          {p.marketSource}. Not a recorded sale price.
+        </dd>
+      </div>
+
+      <div className={tile}>
+        <dt className="text-xs text-slate-400">Last recorded sale</dt>
+        <dd className="mt-2 break-words text-lg font-semibold text-white">
+          {p.sale ? priceUSD(p.sale.amount) : "Not available"}
+        </dd>
+        <dd className="mt-2 text-xs leading-5 text-slate-400">
+          {p.sale
+            ? p.sale.date + " - RentCast property record"
+            : "No supported sale record in this response."}
+        </dd>
+      </div>
+
+      {p.history.length>0 && (
+        <div className={tile+" sm:col-span-2"}>
+          <dt className="text-sm font-medium text-white">
+            Listing history
+          </dt>
+          <dd className="mt-3">
+            {p.history.map((h,i)=>(
+              <div
+                key={h.date+"-"+i}
+                className="flex flex-wrap justify-between gap-2 border-b border-white/10 py-2 text-xs text-slate-300"
+              >
+                <span>{h.date} - Last known asking price</span>
+                <span>{priceUSD(h.amount)}</span>
+              </div>
+            ))}
+            <p className="mt-3 text-xs text-slate-400">
+              Historical listing prices are not confirmed sale prices.
+            </p>
+          </dd>
+        </div>
+      )}
+    </>
+  );
+}

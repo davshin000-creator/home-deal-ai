@@ -1,6 +1,8 @@
 "use client";
+import { listingPriceText } from "@/lib/real-estate/price-evidence-display";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useUser } from "@/components/auth/ClerkCompat";
@@ -9,6 +11,15 @@ import NestrovaRealEstateSEO from "@/components/seo/NestrovaRealEstateSEO";
 
 type Deal = {
   address: string;
+  city?: string;
+  state?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  property_type?: string | null;
+  bedrooms?: number | null;
+  bathrooms?: number | null;
+  square_footage?: number | null;
+  price_evidence?: unknown;
   listing_price?: number | null;
   fair_value?: number | null;
   estimated_monthly_rent?: number | null;
@@ -19,6 +30,7 @@ type Deal = {
 };
 
 type SearchResponse = {
+  mode?: string;
   deals?: Deal[];
   detail?: string;
   count?: number;
@@ -27,20 +39,46 @@ type SearchResponse = {
 
 type Phase = "idle" | "loading" | "results" | "error" | "signin";
 
-function usd(value?: number | null) {
-  return typeof value === "number" && Number.isFinite(value)
-    ? new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "USD",
-        maximumFractionDigits: 0,
-      }).format(value)
-    : "—";
+function filterListings(rows: Deal[], type: string, beds: number, baths: number, sqft: number) {
+  return rows.filter((r) => (!type || r.property_type === type)
+    && (!beds || (typeof r.bedrooms === "number" && r.bedrooms >= beds))
+    && (!baths || (typeof r.bathrooms === "number" && r.bathrooms >= baths))
+    && (!sqft || (typeof r.square_footage === "number" && r.square_footage >= sqft)));
 }
 
-function percent(value?: number | null) {
-  return typeof value === "number" && Number.isFinite(value)
-    ? `${value.toFixed(1)}%`
-    : "—";
+function sortListings(rows: Deal[], sort: string) {
+  if (sort === "default") return rows;
+
+  return [...rows].sort((a, b) => {
+    const x = a.listing_price, y = b.listing_price;
+
+    if (typeof x !== "number" || !Number.isFinite(x)) return typeof y === "number" && Number.isFinite(y) ? 1 : 0;
+    if (typeof y !== "number" || !Number.isFinite(y)) return -1;
+
+    return sort === "asc" ? x - y : y - x;
+  });
+}
+
+function listingFacts(deal: Deal) {
+  return [
+    deal.property_type,
+    typeof deal.bedrooms === "number" ? `${deal.bedrooms} beds` : null,
+    typeof deal.bathrooms === "number" ? `${deal.bathrooms} baths` : null,
+    typeof deal.square_footage === "number" ? `${deal.square_footage.toLocaleString("en-US")} sqft` : null,
+  ].filter(Boolean).join(" · ") || "Property details unavailable";
+}
+
+function ListingCardPrice({ deal }: { deal: Deal }) {
+  const full = listingPriceText(deal);
+  const split = full.indexOf(" (");
+  return (
+    <div className="min-w-0">
+      <p className="text-xl font-semibold tracking-tight text-white">
+        {split < 0 ? full : full.slice(0, split)}
+      </p>
+      {split >= 0 && <p className="mt-1 text-[11px] text-slate-400">{full.slice(split + 1)}</p>}
+    </div>
+  );
 }
 
 // NESTROVA_V9F4B_LINK
@@ -71,11 +109,56 @@ export default function RealEstateWorkspaceV9() {
 
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
-  const [maxPrice, setMaxPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("0");
 
   const [mapLocation, setMapLocation] = useState("");
   const [deals, setDeals] = useState<Deal[]>([]);
-  const [selected, setSelected] = useState<Deal | null>(null);
+  const [choice, setSelected] = useState<Deal | null>(null);
+  const [propertyType, setPropertyType] = useState("");
+  const [beds, setBeds] = useState(0);
+  const [baths, setBaths] = useState(0);
+  const [sqft, setSqft] = useState(0);
+  const [sort, setSort] = useState("default");
+
+  const types = useMemo(() => Array.from(new Set(deals.flatMap((r) => r.property_type ? [r.property_type] : []))).sort(), [deals]);
+
+  const filtered = useMemo(() => filterListings(deals, propertyType, beds, baths, sqft), [deals, propertyType, beds, baths, sqft]);
+
+  const visible = useMemo(() => sortListings(filtered, sort), [filtered, sort]);
+
+  const selected = choice && filtered.includes(choice) ? choice : visible[0] ?? null;
+
+  function resetFilters() {
+    setPropertyType("");
+    setBeds(0);
+    setBaths(0);
+    setSqft(0);
+    setSort("default");
+  }
+
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const list = resultsRef.current;
+    if (!list || !selected) return;
+
+    const card = Array.from(
+      list.querySelectorAll<HTMLElement>("[data-listing-address]")
+    ).find((item) => item.dataset.listingAddress === selected.address);
+
+    if (!card) return;
+
+    const a = card.getBoundingClientRect();
+    const b = list.getBoundingClientRect();
+
+    if (a.top < b.top || a.bottom > b.bottom) {
+      list.scrollTop += a.top - b.top - 8;
+    }
+  }, [selected, visible]);
+
+  const selectAddress = useCallback((address: string) => {
+    setSelected(filtered.find((deal) => deal.address === address) ?? null);
+  }, [filtered]);
 
   // NESTROVA_V9F3_SAVE
   const [savedAddresses, setSavedAddresses] = useState<string[]>([]);
@@ -159,15 +242,15 @@ export default function RealEstateWorkspaceV9() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           address: deal.address,
-          city: city.trim(),
-          state: state.trim().toUpperCase(),
+          city: deal.city ?? city.trim(),
+          state: deal.state ?? state.trim().toUpperCase(),
           price: deal.listing_price ?? null,
           fairValue: deal.fair_value ?? null,
           estimatedRent: deal.estimated_monthly_rent ?? null,
           brainScore: deal.deal_score ?? null,
           recommendation: deal.status ?? null,
           summary:
-            "AI-analyzed investment estimates. Verify the property and current listing details independently.",
+            "Saved sale listing. Detailed value analysis has not been requested.",
           strengths: [],
           risks: [],
         }),
@@ -214,7 +297,7 @@ export default function RealEstateWorkspaceV9() {
 
     const budget = Number(maxPrice);
 
-    if (!Number.isFinite(budget) || budget <= 0) {
+    if (!Number.isSafeInteger(budget) || budget < 0) {
       setNotice("Select a valid maximum price.");
       setPhase("error");
       return;
@@ -223,6 +306,7 @@ export default function RealEstateWorkspaceV9() {
     requestRef.current?.abort();
     setDeals([]);
     setSelected(null);
+    resetFilters();
     setMapLocation(`${nextCity}, ${nextState}`);
     setNotice("");
 
@@ -245,7 +329,8 @@ export default function RealEstateWorkspaceV9() {
           city: nextCity,
           state: nextState,
           max_price: budget,
-          limit: 20,
+          mode: "browse",
+          limit: 25,
         }),
       });
 
@@ -263,7 +348,7 @@ export default function RealEstateWorkspaceV9() {
         return;
       }
 
-      if (!Array.isArray(payload.deals)) {
+      if (payload.mode !== "browse" || !Array.isArray(payload.deals)) {
         throw new Error("Search response did not include a result list.");
       }
 
@@ -326,8 +411,8 @@ export default function RealEstateWorkspaceV9() {
             Find the right property.
           </h1>
           <p className="mt-3 max-w-xl text-sm leading-7 text-slate-400">
-            Explore AI-analyzed opportunities, understand the neighborhood,
-            and compare investment estimates in one workspace.
+            Explore sale listings, compare property details,
+            and open AI value analysis when you need it.
           </p>
         </header>
 
@@ -418,12 +503,11 @@ export default function RealEstateWorkspaceV9() {
             </span>
             <select
               name="max_price"
-               required
               value={maxPrice}
               onChange={(event) => setMaxPrice(event.target.value)}
               className="h-12 w-full rounded-xl border border-white/10 bg-[#101a25] px-3 text-sm text-white outline-none focus:border-[#6dd6c7]"
             >
-              <option value="" disabled>Select price</option>
+              <option value="0">Any price</option>
               <option value="500000">$500,000</option>
               <option value="750000">$750,000</option>
               <option value="1000000">$1,000,000</option>
@@ -444,25 +528,63 @@ export default function RealEstateWorkspaceV9() {
         </form>
 
         <p className="mt-3 text-xs text-slate-400">
-          AI-analyzed research, not verified live MLS listings.
+          RentCast observed asking prices. Limited results; not a complete or live MLS feed.
         </p>
 
         <div className="nestrova-v10c-results-layout mt-8 grid min-w-0 gap-5 xl:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)]">
           <section
-            aria-label="Property research results"
+            aria-label="Sale listing results"
             aria-live="polite"
             className="min-w-0 overflow-hidden rounded-[22px] border border-white/10 bg-[#121d29]"
           >
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
               <div>
-                <h2 className="text-sm font-semibold">Property research</h2>
+                <h2 className="text-sm font-semibold">Properties for sale</h2>
                 <p className="mt-1 text-xs text-slate-400">
                   {phase === "results"
-                    ? `${deals.length} analyzed results${searchSeconds !== null ? ` · ${searchSeconds.toFixed(1)}s` : ""}`
+                    ? `${visible.length} of ${deals.length} loaded listings${searchSeconds !== null ? ` · ${searchSeconds.toFixed(1)}s` : ""}`
                     : "Search results appear here"}
                 </p>
               </div>
             </div>
+
+            {phase === "results" && deals.length > 0 && (
+              <div className="border-b border-white/10 p-4 text-xs">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-300">Filter loaded listings</span>
+                  <button type="button" onClick={resetFilters} className="text-[#8ce3d6]">Reset</button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <label>Property type
+                    <select value={propertyType} onChange={(e) => setPropertyType(e.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-[#101a25] p-2 text-white">
+                      <option value="">All types</option>
+                      {types.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </label>
+
+                  {([
+                    ["Beds", beds, setBeds, [0,1,2,3,4,5]],
+                    ["Baths", baths, setBaths, [0,1,2,3,4]],
+                    ["Sqft", sqft, setSqft, [0,1000,1500,2000,3000,4000]],
+                  ] as const).map(([label, value, setter, values]) => (
+                    <label key={label}>{label}
+                      <select value={value} onChange={(e) => setter(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-white/10 bg-[#101a25] p-2 text-white">
+                        {values.map((v) => <option key={v} value={v}>{v === 0 ? "Any" : `${v.toLocaleString("en-US")}+`}</option>)}
+                      </select>
+                    </label>
+                  ))}
+
+                  <label>Sort
+                    <select value={sort} onChange={(e) => setSort(e.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-[#101a25] p-2 text-white">
+                      <option value="default">Default</option>
+                      <option value="asc">Price: low to high</option>
+                      <option value="desc">Price: high to low</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            )}
 
             {saveNotice && (
               <p
@@ -475,13 +597,13 @@ export default function RealEstateWorkspaceV9() {
 
             {phase === "idle" && (
               <div className="px-6 py-14 text-center text-sm leading-7 text-slate-400">
-                Choose a location and search to explore investment estimates.
+                Choose a location and price range to explore sale listings.
               </div>
             )}
 
             {phase === "loading" && (
               <div className="px-6 py-14 text-center text-sm text-slate-300">
-                Analyzing available opportunities...
+                Finding available sale listings...
               </div>
             )}
 
@@ -489,7 +611,7 @@ export default function RealEstateWorkspaceV9() {
               <div className="px-6 py-10">
                 <h3 className="font-semibold">Continue with your account</h3>
                 <p className="mt-3 text-sm leading-7 text-slate-400">
-                  Sign in to run property research with your existing plan.
+                  Sign in to search properties with your existing plan.
                 </p>
                 <Link
                   href="/login"
@@ -516,21 +638,29 @@ export default function RealEstateWorkspaceV9() {
 
             {phase === "results" && deals.length === 0 && (
               <div className="px-6 py-12 text-center text-sm leading-7 text-slate-400">
-                No analyzed opportunities were returned for this search.
+                No eligible recent listings were returned for this search.
                 Try another location or price range.
               </div>
             )}
 
-            {phase === "results" && deals.length > 0 && (
-              <div className="max-h-[370px] space-y-2 overflow-y-auto p-3">
-                {deals.map((deal, index) => (
+            {phase === "results" && deals.length > 0 && visible.length === 0 && (
+              <p className="px-6 py-10 text-sm text-slate-400">
+                No loaded listings match these filters. Reset filters or search again.
+              </p>
+            )}
+
+            {phase === "results" && visible.length > 0 && (
+              <div ref={resultsRef} className="max-h-[440px] space-y-2 overflow-y-auto p-3 [scrollbar-width:thin]">
+                {visible.map((deal, index) => (
                   <div
                     key={`${deal.address}-${index}`}
+                    data-listing-address={deal.address}
                     className="space-y-2"
                   >
                     <button
                       type="button"
                     onClick={() => setSelected(deal)}
+                    aria-pressed={selected === deal}
                     className={`w-full rounded-2xl border p-4 text-left transition ${
                       selected === deal
                         ? "border-[#67d3c3]/50 bg-[#67d3c3]/[0.09]"
@@ -538,20 +668,11 @@ export default function RealEstateWorkspaceV9() {
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <span className="break-words text-sm font-semibold">
-                        {deal.address}
-                      </span>
-                      <span className="shrink-0 text-xs text-[#8ce3d6]">
-                        {typeof deal.deal_score === "number"
-                          ? `Score ${Math.round(deal.deal_score)}`
-                          : "Analysis"}
-                      </span>
+                      <ListingCardPrice deal={deal} />
+                      <span className="shrink-0 text-[11px] font-medium text-[#8ce3d6]">For sale</span>
                     </div>
-                    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-400">
-                      <span>Price {usd(deal.listing_price)}</span>
-                      <span>Rent {usd(deal.estimated_monthly_rent)}/mo</span>
-                      <span>Yield {percent(deal.gross_rent_yield)}</span>
-                    </div>
+                    <p className="mt-3 break-words text-sm font-medium text-slate-100">{deal.address}</p>
+                    <p className="mt-2 text-xs leading-5 text-slate-400">{listingFacts(deal)}</p>
                   </button>
 
                   <div className="flex flex-wrap items-center gap-2 px-1 pb-1">
@@ -579,7 +700,7 @@ export default function RealEstateWorkspaceV9() {
                       href={propertyAnalysisHref(deal)}
                       className="inline-flex min-h-9 items-center justify-center rounded-lg border border-white/15 px-3 text-xs font-semibold text-slate-200 transition hover:bg-white/[0.07]"
                     >
-                      View analysis ↗
+                      Analyze property ↗
                     </Link>
                   </div>
                   </div>
@@ -594,53 +715,17 @@ export default function RealEstateWorkspaceV9() {
                 </p>
                 <h3 className="mt-2 text-sm font-semibold">{selected.address}</h3>
 
-                <dl className="mt-5 grid grid-cols-2 gap-4 text-xs">
-                  <div>
-                    <dt className="text-slate-400">Estimated fair value</dt>
-                    <dd className="mt-1 text-base font-semibold">
-                      {usd(selected.fair_value)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-400">Estimated monthly cash flow</dt>
-                    <dd className="mt-1 text-base font-semibold">
-                      {usd(selected.estimated_monthly_cash_flow)}
-                    </dd>
-                  </div>
-                </dl>
-
-                <details className="mt-4 rounded-xl border border-white/10 bg-white/[0.025] p-4">
-                  <summary className="cursor-pointer text-sm font-medium text-slate-200">
-                    View property metrics
-                  </summary>
-                  <dl className="mt-4 grid grid-cols-2 gap-4 text-xs">
-                    <div>
-                      <dt className="text-slate-400">Listing price estimate</dt>
-                      <dd className="mt-1 font-semibold">{usd(selected.listing_price)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-400">Estimated monthly rent</dt>
-                      <dd className="mt-1 font-semibold">{usd(selected.estimated_monthly_rent)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-400">Gross rental yield</dt>
-                      <dd className="mt-1 font-semibold">{percent(selected.gross_rent_yield)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-400">Deal score</dt>
-                      <dd className="mt-1 font-semibold">{selected.deal_score ?? "—"}</dd>
-                    </div>
-                  </dl>
-                  <p className="mt-4 text-xs leading-5 text-slate-400">
-                    These are research estimates, not verified listing data.
-                  </p>
-                </details>
+                <p className="mt-4 text-lg font-semibold">{listingPriceText(selected)}</p>
+                <p className="mt-2 text-sm text-slate-300">{listingFacts(selected)}</p>
+                <p className="mt-3 text-xs text-slate-400">
+                  Detailed value and rent estimates are available on request.
+                </p>
 
                 <Link
                   href={propertyAnalysisHref(selected)}
                   className="mt-5 inline-flex items-center justify-center rounded-xl bg-[#68d4c5] px-5 py-3 text-sm font-semibold text-[#0d1724] transition hover:bg-[#91e6da]"
                 >
-                  Open detailed analysis ↗
+                  Analyze selected property ↗
                 </Link>
               </div>
             )}
@@ -649,6 +734,8 @@ export default function RealEstateWorkspaceV9() {
           <RealEstateAreaMapV9
             location={mapLocation}
             selectedAddress={selected?.address}
+            listings={filtered}
+            onSelect={selectAddress}
           />
         </div>
 

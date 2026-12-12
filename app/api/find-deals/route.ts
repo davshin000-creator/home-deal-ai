@@ -37,6 +37,15 @@ export async function POST(request: Request) {
 
     const body = await request.json();
 
+    const browse = body.mode === "browse";
+
+    if (browse && !INTERNAL_API_KEY?.trim()) {
+      return NextResponse.json(
+        { detail: "Listing search is not configured." },
+        { status: 503 }
+      );
+    }
+
     const city = String(body.city || "").trim();
 
     const state = String(body.state || "")
@@ -60,8 +69,9 @@ export async function POST(request: Request) {
     }
 
     if (
-      !Number.isFinite(maxPrice) ||
-      maxPrice <= 0
+      browse
+        ? typeof body.max_price !== "number" || !Number.isSafeInteger(maxPrice) || maxPrice < 0
+        : !Number.isFinite(maxPrice) || maxPrice <= 0
     ) {
       return NextResponse.json(
         {
@@ -74,7 +84,7 @@ export async function POST(request: Request) {
     const backendStartedAt = Date.now();
 
     const response = await fetch(
-      `${HOME_DEAL_API_URL}/find-deals`,
+      `${HOME_DEAL_API_URL}${browse ? "/find-deals/browse" : "/find-deals"}`,
       {
         method: "POST",
 
@@ -135,6 +145,13 @@ export async function POST(request: Request) {
       }
     );
 
+    if (browse && (data.mode !== "browse" || !Array.isArray(data.deals))) {
+      return NextResponse.json(
+        { detail: "Listing search upgrade is not available." },
+        { status: 502 }
+      );
+    }
+
     return NextResponse.json({
       ...data,
 
@@ -159,4 +176,3 @@ export async function POST(request: Request) {
     );
   }
 }
-

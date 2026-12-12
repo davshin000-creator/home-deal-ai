@@ -3,21 +3,86 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 
+import { readPriceEvidence, listingPriceText } from "@/lib/real-estate/price-evidence-display";
+
+type MapListing = {
+  address: string;
+  listing_price?: number | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  price_evidence?: unknown;
+};
+
 type Props = {
   location: string;
   selectedAddress?: string | null;
+  listings?: MapListing[];
+  onSelect?: (address: string) => void;
 };
+
+// NESTROVA_V11E6: group nearby screen positions without extra data calls.
+function groupNearby<T extends { x: number; y: number }>(items: T[], world: number): T[][] {
+  const groups: T[][] = [];
+
+  for (const item of items) {
+    const group = groups.find(([first]) => {
+      const dx = Math.abs(item.x - first.x);
+
+      return Math.min(dx, Math.abs(world - dx)) < 94
+        && Math.abs(item.y - first.y) < 31;
+    });
+
+    if (group) group.push(item);
+    else groups.push([item]);
+  }
+
+  return groups;
+}
 
 let loaderConfigured = false;
 
 export default function RealEstateAreaMapV9({
   location,
-  selectedAddress,
+  selectedAddress, listings, onSelect,
 }: Props) {
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
+  const selectedRef = useRef(selectedAddress);
+  const syncRef = useRef<((pan?: boolean) => void) | null>(null);
+
+  useEffect(() => {
+    selectedRef.current = selectedAddress;
+    syncRef.current?.(true);
+  }, [selectedAddress]);
+
   const target = selectedAddress || location;
+  const mapTarget = listings ? location : target;
+  const legacySelected = listings ? null : selectedAddress;
+
+  const markerRows = useMemo(() => (listings ?? []).flatMap((row) => {
+    const p = readPriceEvidence(row).listing;
+    const lat = row.latitude, lng = row.longitude;
+
+    if (!p || typeof lat !== "number" || typeof lng !== "number" ||
+        !Number.isFinite(lat) || !Number.isFinite(lng) ||
+        Math.abs(lat)>90 || Math.abs(lng)>180 ||
+        (lat===0 && lng===0)) return [];
+
+    const price = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      notation: "compact",
+      maximumFractionDigits: 1
+    }).format(p.amount);
+
+    return [{
+      address: row.address,
+      position: { lat, lng },
+      label: p.fresh ? price : `Last ${price}`,
+      title: `${row.address} - ${listingPriceText(row)}`
+    }];
+  }), [listings]);
 
   const externalUrl = useMemo(
     () =>
@@ -31,6 +96,9 @@ export default function RealEstateAreaMapV9({
     let cancelled = false;
     let timeoutId: number | undefined;
     let listener: google.maps.MapsEventListener | undefined;
+    const markers: google.maps.Marker[] = [];
+    const markerListeners: google.maps.MapsEventListener[] = [];
+    const groupListeners: google.maps.MapsEventListener[] = [];
 
     const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 
@@ -59,12 +127,17 @@ export default function RealEstateAreaMapV9({
 
         // NESTROVA_V9E17_US_OVERVIEW
         // Show the US before search; geocode only a selected location.
-        const geo = target.trim()
-          ? await geocoder.geocode({ address: target })
+        const geo = !markerRows.length && mapTarget.trim()
+          ? await geocoder.geocode({ address: mapTarget })
           : null;
-        const position = target.trim()
+
+        const position = markerRows[0]?.position ?? (mapTarget.trim()
           ? geo?.results[0]?.geometry.location
-          : { lat: 39.8283, lng: -98.5795 };
+          : { lat: 39.8283, lng: -98.5795 });
+
+        if (markerRows.length || legacySelected) {
+          await importLibrary("marker");
+        }
 
         if (!position) {
           throw new Error("Location could not be resolved.");
@@ -74,7 +147,7 @@ export default function RealEstateAreaMapV9({
 
         const map = new mapsLibrary.Map(nodeRef.current, {
           center: position,
-          zoom: selectedAddress ? 15 : target.trim() ? 11 : 4,
+          zoom: markerRows.length ? 14 : legacySelected ? 15 : mapTarget.trim() ? 11 : 4,
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: true,
@@ -83,12 +156,166 @@ export default function RealEstateAreaMapV9({
           gestureHandling: "cooperative",
         });
 
-        if (selectedAddress) {
-          new google.maps.Marker({
-            map,
-            position,
-            title: selectedAddress,
+        if (legacySelected) {
+          markers.push(new google.maps.Marker({
+            map, position, title: legacySelected
+          }));
+        }
+
+        const bounds = new google.maps.LatLngBounds();
+        markerRows.forEach((item) => bounds.extend(item.position));
+
+        type Item = (typeof markerRows)[number];
+
+        const displayed: {
+          marker: google.maps.Marker;
+          items: Item[];
+          label: string;
+        }[] = [];
+
+        let lastZoom: number | undefined;
+
+        function syncSelection(pan = false) {
+          for (const entry of displayed) {
+            const active = entry.items.some(
+              (item) => item.address === selectedRef.current
+            );
+
+            const w = Math.max(
+              26,
+              Math.min(44, entry.label.length * 3.5 + 8)
+            );
+
+            entry.marker.setIcon({
+              path: `M ${-w+11} -11 H ${w-11} Q ${w} -11 ${w} 0 Q ${w} 11 ${w-11} 11 H ${-w+11} Q ${-w} 11 ${-w} 0 Q ${-w} -11 ${-w+11} -11 Z`,
+              fillColor: active ? "#79e1d0" : "#123c38",
+              fillOpacity: 1,
+              strokeColor: active ? "#ffffff" : "#82cabb",
+              strokeWeight: active ? 2 : 1,
+              scale: 1,
+              labelOrigin: new google.maps.Point(0, 0),
+              anchor: new google.maps.Point(0, 0),
+            });
+
+            entry.marker.setLabel({
+              text: entry.label,
+              color: active ? "#102523" : "#ffffff",
+              fontSize: "11px",
+              fontWeight: "700"
+            });
+
+            entry.marker.setZIndex(active ? 10000 : 1);
+
+            const pos = entry.marker.getPosition();
+
+            if (pan && active && pos && map.getBounds() && !map.getBounds()!.contains(pos)) {
+              map.panTo(pos);
+            }
+          }
+        }
+
+        syncRef.current = syncSelection;
+
+        function paint() {
+          const projection = map.getProjection();
+          const zoom = map.getZoom();
+
+          if (
+            cancelled || !markerRows.length ||
+            !projection || zoom === undefined ||
+            lastZoom === zoom
+          ) return;
+
+          const scale = 2 ** zoom;
+
+          const points = markerRows.flatMap((item) => {
+            const p = projection.fromLatLngToPoint(
+              new google.maps.LatLng(item.position)
+            );
+
+            return p ? [{
+              item,
+              x: p.x * scale,
+              y: p.y * scale
+            }] : [];
           });
+
+          if (points.length !== markerRows.length) return;
+
+          lastZoom = zoom;
+
+          groupListeners.splice(0).forEach((l) => l.remove());
+          markers.splice(0).forEach((m) => m.setMap(null));
+          displayed.length = 0;
+
+          for (const group of groupNearby(points, 256 * scale)) {
+            const items = group.map((p) => p.item);
+            const first = items[0];
+
+            const label = items.length === 1
+              ? first.label
+              : `${items.length} homes`;
+
+            const marker = new google.maps.Marker({
+              map,
+              position: first.position,
+              title: items.length === 1
+                ? first.title
+                : `${items.length} nearby listings. Click to zoom or cycle through homes.`,
+              clickable: true,
+            });
+
+            markers.push(marker);
+            displayed.push({ marker, items, label });
+
+            groupListeners.push(
+              marker.addListener("click", () => {
+                const z = map.getZoom() ?? 14;
+
+                const spread = items.some((r) =>
+                  r.position.lat !== first.position.lat ||
+                  r.position.lng !== first.position.lng
+                );
+
+                if (items.length > 1 && spread && z < 18) {
+                  map.panTo(first.position);
+                  map.setZoom(Math.min(18, z + 2));
+                } else {
+                  const i = items.findIndex(
+                    (r) => r.address === selectedRef.current
+                  );
+
+                  onSelect?.(
+                    items[(i + 1) % items.length].address
+                  );
+                }
+              })
+            );
+          }
+
+          syncSelection();
+        }
+
+        if (markerRows.length) {
+          markerListeners.push(
+            map.addListener("idle", paint)
+          );
+
+          if (markerRows.length > 1 && markerRows.some(
+            (item) =>
+              item.position.lat !== markerRows[0].position.lat ||
+              item.position.lng !== markerRows[0].position.lng
+          )) {
+            map.fitBounds(bounds, 48);
+
+            markerListeners.push(
+              google.maps.event.addListenerOnce(map, "idle", () => {
+                if ((map.getZoom() ?? 0) > 16) map.setZoom(16);
+              })
+            );
+          }
+
+          paint();
         }
 
         timeoutId = window.setTimeout(() => {
@@ -112,17 +339,21 @@ export default function RealEstateAreaMapV9({
     return () => {
       cancelled = true;
       listener?.remove();
+      markerListeners.forEach((l) => l.remove());
+      groupListeners.forEach((l) => l.remove());
+      syncRef.current = null;
+      markers.forEach((m) => m.setMap(null));
       if (timeoutId !== undefined) {
         window.clearTimeout(timeoutId);
       }
     };
-  }, [target, selectedAddress]);
+  }, [mapTarget, legacySelected, markerRows, onSelect]);
 
   return (
-    <section className="overflow-hidden rounded-[22px] border border-white/10 bg-[#121d29]">
+    <section className="flex min-w-0 flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#121d29]">
       <div className="flex items-center justify-between gap-3 px-5 py-4">
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-white">Location</p>
+          <p className="text-sm font-semibold text-white">Property map</p>
           <p className="mt-1 truncate text-xs text-slate-400">{target || "United States overview"}</p>
         </div>
         {target.trim() ? (
@@ -137,12 +368,12 @@ export default function RealEstateAreaMapV9({
         ) : null}
       </div>
 
-      <div className="relative h-[340px] bg-[#1c2935] sm:h-[420px]">
+      <div className="relative min-h-[340px] flex-1 bg-[#1c2935] sm:min-h-[420px]">
         <div
           ref={nodeRef}
-          role="img"
+          role="region"
           aria-label={`Interactive Google map of ${target || "United States"}`}
-          className="h-full w-full"
+          className="absolute inset-0 h-full w-full"
         />
 
         {status !== "ready" && (
@@ -175,7 +406,7 @@ export default function RealEstateAreaMapV9({
       </div>
 
       <p className="px-5 py-3 text-[11px] leading-5 text-slate-400">
-        Geographic context. Map locations do not establish verified listings.
+        {listings ? `${markerRows.length} listing locations. Nearby homes are grouped; click to zoom. Prices are observed asking prices.` : "Geographic context. Map locations do not establish verified listings."}
       </p>
     </section>
   );

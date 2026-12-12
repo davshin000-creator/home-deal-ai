@@ -1,4 +1,6 @@
 "use client";
+import PropertyPriceDetailsV11 from "@/components/real-estate/report/PropertyPriceDetailsV11";
+
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -908,18 +910,7 @@ const resultLocation = result
   </div>
 
   <dl className="mt-5 grid gap-3 sm:grid-cols-2">
-    <div className="min-w-0 rounded-xl border border-white/10 bg-[#101e2c] p-4">
-      <dt className="text-xs text-slate-400">Listing price estimate</dt>
-      <dd className="mt-2 break-words text-lg font-semibold text-white">
-        {moneyForCountry(result.listing_price)}
-      </dd>
-    </div>
-    <div className="min-w-0 rounded-xl border border-white/10 bg-[#101e2c] p-4">
-      <dt className="text-xs text-slate-400">Estimated fair value</dt>
-      <dd className="mt-2 break-words text-lg font-semibold text-white">
-        {moneyForCountry(result.fair_value)}
-      </dd>
-    </div>
+    <PropertyPriceDetailsV11 result={result} formatPrice={moneyForCountry} />
     <div className="min-w-0 rounded-xl border border-white/10 bg-[#101e2c] p-4">
       <dt className="text-xs text-slate-400">Estimated monthly rent</dt>
       <dd className="mt-2 break-words text-lg font-semibold text-white">
@@ -1628,7 +1619,3 @@ const resultLocation = result
     </RealEstateAnalyzeShell>
   );
 }
-
-
-
-
