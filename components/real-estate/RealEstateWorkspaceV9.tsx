@@ -1,5 +1,6 @@
 "use client";
 import { listingPriceText } from "@/lib/real-estate/price-evidence-display";
+import PropertyEvidenceDetailsV11 from "@/components/real-estate/PropertyEvidenceDetailsV11";
 import { parseListingLocation } from "@/lib/real-estate/listing-location";
 import { PROPERTY_TYPES, parseListingFilters, describeListingFilters, type ListingFilters } from "@/lib/real-estate/listing-filters";
 
@@ -21,6 +22,7 @@ type Deal = {
   bedrooms?: number | null;
   bathrooms?: number | null;
   square_footage?: number | null;
+  year_built?: number | null;
   price_evidence?: unknown;
   listing_price?: number | null;
   fair_value?: number | null;
@@ -950,6 +952,7 @@ export default function RealEstateWorkspaceV9() {
                   Detailed value and rent estimates are available on request.
                 </p>
 
+                <PropertyEvidenceDetailsV11 deal={selected} />
                 <Link
                   href={propertyAnalysisHref(selected)}
                   className="mt-5 inline-flex items-center justify-center rounded-xl bg-[#68d4c5] px-5 py-3 text-sm font-semibold text-[#0d1724] transition hover:bg-[#91e6da]"
