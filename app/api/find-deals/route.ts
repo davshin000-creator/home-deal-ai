@@ -46,11 +46,33 @@ export async function POST(request: Request) {
       );
     }
 
-    const city = String(body.city || "").trim();
+    const area = browse && body.map_bounds != null;
 
-    const state = String(body.state || "")
-      .trim()
-      .toUpperCase();
+    let bounds: Record<string, number> | undefined;
+
+    if (area) {
+      const v = body.map_bounds;
+
+      if (!v || typeof v !== "object" || Array.isArray(v) ||
+          !["south", "west", "north", "east"].every(k =>
+            typeof v[k] === "number" && Number.isFinite(v[k])
+          )) {
+        return NextResponse.json(
+          { detail: "Invalid map bounds." },
+          { status: 400 }
+        );
+      }
+
+      bounds = {
+        south: v.south,
+        west: v.west,
+        north: v.north,
+        east: v.east
+      };
+    }
+
+    const city = area ? "Map area" : String(body.city || "").trim();
+    const state = area ? "US" : String(body.state || "").trim().toUpperCase();
 
     const maxPrice = Number(body.max_price);
 
@@ -84,7 +106,7 @@ export async function POST(request: Request) {
     const backendStartedAt = Date.now();
 
     const response = await fetch(
-      `${HOME_DEAL_API_URL}${browse ? "/find-deals/browse" : "/find-deals"}`,
+      `${HOME_DEAL_API_URL}${area ? "/find-deals/browse-area" : browse ? "/find-deals/browse" : "/find-deals"}`,
       {
         method: "POST",
 
@@ -104,6 +126,7 @@ export async function POST(request: Request) {
           state,
 
           max_price: maxPrice,
+          ...(bounds ? { map_bounds: bounds } : {}),
 
           limit: Number(body.limit || 20),
 
@@ -145,7 +168,7 @@ export async function POST(request: Request) {
       }
     );
 
-    if (browse && (data.mode !== "browse" || !Array.isArray(data.deals))) {
+    if (browse && (data.mode !== "browse" || !Array.isArray(data.deals) || (area && data.search_scope !== "viewport"))) {
       return NextResponse.json(
         { detail: "Listing search upgrade is not available." },
         { status: 502 }

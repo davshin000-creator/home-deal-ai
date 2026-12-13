@@ -6,7 +6,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import Link from "next/link";
 import Image from "next/image";
 import { useUser } from "@/components/auth/ClerkCompat";
-import RealEstateAreaMapV9 from "@/components/real-estate/RealEstateAreaMapV9";
+import RealEstateAreaMapV9, { type SearchBounds } from "@/components/real-estate/RealEstateAreaMapV9";
 import NestrovaRealEstateSEO from "@/components/seo/NestrovaRealEstateSEO";
 
 type Deal = {
@@ -112,6 +112,7 @@ export default function RealEstateWorkspaceV9() {
   const [maxPrice, setMaxPrice] = useState("0");
 
   const [mapLocation, setMapLocation] = useState("");
+  const [viewport, setViewport] = useState<SearchBounds | null>(null);
   const [deals, setDeals] = useState<Deal[]>([]);
   const [choice, setSelected] = useState<Deal | null>(null);
   const [propertyType, setPropertyType] = useState("");
@@ -281,13 +282,14 @@ export default function RealEstateWorkspaceV9() {
     }
   }
 
-  async function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function search(event?: FormEvent<HTMLFormElement>, area?: SearchBounds) {
+    event?.preventDefault();
+    if (phase === "loading") return;
     const startedAt = performance.now();
     setSearchSeconds(null);
 
-    const nextCity = city.trim();
-    const nextState = state.trim().toUpperCase();
+    const nextCity = area ? "Map area" : city.trim();
+    const nextState = area ? "US" : state.trim().toUpperCase();
 
     if (!nextCity || !/^[A-Z]{2}$/.test(nextState)) {
       setNotice("Enter a city and two-letter state code.");
@@ -307,7 +309,8 @@ export default function RealEstateWorkspaceV9() {
     setDeals([]);
     setSelected(null);
     resetFilters();
-    setMapLocation(`${nextCity}, ${nextState}`);
+    setViewport(area ?? null);
+    setMapLocation(area ? "Map area" : `${nextCity}, ${nextState}`);
     setNotice("");
 
     if (!isSignedIn) {
@@ -330,6 +333,7 @@ export default function RealEstateWorkspaceV9() {
           state: nextState,
           max_price: budget,
           mode: "browse",
+          ...(area ? { map_bounds: area } : {}),
           limit: 25,
         }),
       });
@@ -597,7 +601,7 @@ export default function RealEstateWorkspaceV9() {
 
             {phase === "idle" && (
               <div className="px-6 py-14 text-center text-sm leading-7 text-slate-400">
-                Choose a location and price range to explore sale listings.
+                Enter a city or zoom the map and choose Search this area.
               </div>
             )}
 
@@ -736,6 +740,9 @@ export default function RealEstateWorkspaceV9() {
             selectedAddress={selected?.address}
             listings={filtered}
             onSelect={selectAddress}
+            viewport={viewport}
+            searching={phase === "loading"}
+            onSearchArea={(area) => void search(undefined, area)}
           />
         </div>
 

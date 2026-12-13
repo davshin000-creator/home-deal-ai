@@ -13,11 +13,21 @@ type MapListing = {
   price_evidence?: unknown;
 };
 
+export type SearchBounds = {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+};
+
 type Props = {
   location: string;
   selectedAddress?: string | null;
   listings?: MapListing[];
   onSelect?: (address: string) => void;
+  viewport?: SearchBounds | null;
+  searching?: boolean;
+  onSearchArea?: (area: SearchBounds) => void;
 };
 
 // NESTROVA_V11E6: group nearby screen positions without extra data calls.
@@ -43,9 +53,37 @@ let loaderConfigured = false;
 
 export default function RealEstateAreaMapV9({
   location,
-  selectedAddress, listings, onSelect,
+  selectedAddress, listings, onSelect, viewport, searching, onSearchArea,
 }: Props) {
   const nodeRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<google.maps.Map | null>(null);
+  const [areaNotice, setAreaNotice] = useState("");
+
+  function searchVisibleArea() {
+    const b = mapRef.current?.getBounds()?.toJSON();
+
+    if (!b || !onSearchArea || searching) return;
+
+    const { south, west, north, east } = b;
+
+    const nearEquator = south*north > 0
+      ? Math.min(Math.abs(south),Math.abs(north))
+      : 0;
+
+    const radius = 69.2 * Math.hypot(
+      (north-south)/2,
+      (east-west)/2 * Math.cos(nearEquator*Math.PI/180)
+    );
+
+    if (!(south >= -85 && north <= 85 && north > south && east > west)
+        || !Number.isFinite(radius) || radius > 24.99) {
+      setAreaNotice("Zoom in to a smaller area (up to 25-mile radius).");
+      return;
+    }
+
+    setAreaNotice("");
+    onSearchArea({ south, west, north, east });
+  }
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
   const selectedRef = useRef(selectedAddress);
@@ -57,7 +95,7 @@ export default function RealEstateAreaMapV9({
   }, [selectedAddress]);
 
   const target = selectedAddress || location;
-  const mapTarget = listings ? location : target;
+  const mapTarget = viewport ? "" : listings ? location : target;
   const legacySelected = listings ? null : selectedAddress;
 
   const markerRows = useMemo(() => (listings ?? []).flatMap((row) => {
@@ -84,12 +122,16 @@ export default function RealEstateAreaMapV9({
     }];
   }), [listings]);
 
+  const externalTarget = viewport && !selectedAddress
+    ? `${(viewport.south+viewport.north)/2},${(viewport.west+viewport.east)/2}`
+    : target;
+
   const externalUrl = useMemo(
     () =>
       `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-        target
+        externalTarget
       )}`,
-    [target]
+    [externalTarget]
   );
 
   useEffect(() => {
@@ -131,9 +173,14 @@ export default function RealEstateAreaMapV9({
           ? await geocoder.geocode({ address: mapTarget })
           : null;
 
-        const position = markerRows[0]?.position ?? (mapTarget.trim()
-          ? geo?.results[0]?.geometry.location
-          : { lat: 39.8283, lng: -98.5795 });
+        const position = viewport
+          ? {
+              lat: (viewport.south+viewport.north)/2,
+              lng: (viewport.west+viewport.east)/2
+            }
+          : markerRows[0]?.position ?? (mapTarget.trim()
+            ? geo?.results[0]?.geometry.location
+            : { lat: 39.8283, lng: -98.5795 });
 
         if (markerRows.length || legacySelected) {
           await importLibrary("marker");
@@ -155,6 +202,10 @@ export default function RealEstateAreaMapV9({
           clickableIcons: false,
           gestureHandling: "cooperative",
         });
+
+        mapRef.current = map;
+
+        if (viewport) map.fitBounds(viewport, 0);
 
         if (legacySelected) {
           markers.push(new google.maps.Marker({
@@ -301,7 +352,7 @@ export default function RealEstateAreaMapV9({
             map.addListener("idle", paint)
           );
 
-          if (markerRows.length > 1 && markerRows.some(
+          if (!viewport && markerRows.length > 1 && markerRows.some(
             (item) =>
               item.position.lat !== markerRows[0].position.lat ||
               item.position.lng !== markerRows[0].position.lng
@@ -342,12 +393,13 @@ export default function RealEstateAreaMapV9({
       markerListeners.forEach((l) => l.remove());
       groupListeners.forEach((l) => l.remove());
       syncRef.current = null;
+      mapRef.current = null;
       markers.forEach((m) => m.setMap(null));
       if (timeoutId !== undefined) {
         window.clearTimeout(timeoutId);
       }
     };
-  }, [mapTarget, legacySelected, markerRows, onSelect]);
+  }, [mapTarget, legacySelected, markerRows, onSelect, viewport]);
 
   return (
     <section className="flex min-w-0 flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#121d29]">
@@ -356,7 +408,7 @@ export default function RealEstateAreaMapV9({
           <p className="text-sm font-semibold text-white">Property map</p>
           <p className="mt-1 truncate text-xs text-slate-400">{target || "United States overview"}</p>
         </div>
-        {target.trim() ? (
+        {target.trim() && (!viewport || selectedAddress) ? (
         <a
           href={externalUrl}
           target="_blank"
@@ -367,6 +419,29 @@ export default function RealEstateAreaMapV9({
         </a>
         ) : null}
       </div>
+
+      {onSearchArea && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-4 py-3">
+          <button
+            type="button"
+            onClick={searchVisibleArea}
+            disabled={searching || status !== "ready"}
+            className="rounded-lg bg-[#70d6c6] px-4 py-2 text-xs font-semibold text-[#102523] disabled:opacity-50"
+          >
+            {searching ? "Searching..." : "Search this area"}
+          </button>
+
+          <span className="text-[11px] text-slate-400">
+            Move or zoom, then search.
+          </span>
+
+          {areaNotice && (
+            <p role="status" className="w-full text-xs text-amber-200">
+              {areaNotice}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="relative min-h-[340px] flex-1 bg-[#1c2935] sm:min-h-[420px]">
         <div
@@ -406,7 +481,7 @@ export default function RealEstateAreaMapV9({
       </div>
 
       <p className="px-5 py-3 text-[11px] leading-5 text-slate-400">
-        {listings ? `${markerRows.length} listing locations. Nearby homes are grouped; click to zoom. Prices are observed asking prices.` : "Geographic context. Map locations do not establish verified listings."}
+        {listings ? `${markerRows.length} listing locations. Nearby homes are grouped; click to zoom. Limited search results, not all homes in view.` : "Geographic context. Map locations do not establish verified listings."}
       </p>
     </section>
   );
