@@ -1,5 +1,6 @@
 "use client";
 import { listingPriceText } from "@/lib/real-estate/price-evidence-display";
+import { parseListingLocation } from "@/lib/real-estate/listing-location";
 
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -53,6 +54,8 @@ type BrowseQuery = {
   mode: "browse";
   limit: number;
   map_bounds?: SearchBounds;
+  zip_code?: string;
+  property_address?: string;
 };
 
 function checkedPage(payload: SearchResponse, offset: number, expected?: number): PageInfo {
@@ -169,8 +172,7 @@ export default function RealEstateWorkspaceV9() {
   const { isSignedIn } = useUser();
   const [activeTab, setActiveTab] = useState<"explore" | "guide">("explore");
 
-  const [city, setCity] = useState("");
-  const [state, setState] = useState("");
+  const [locationQuery, setLocationQuery] = useState("");
   const [maxPrice, setMaxPrice] = useState("0");
 
   const [mapLocation, setMapLocation] = useState("");
@@ -310,8 +312,8 @@ export default function RealEstateWorkspaceV9() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           address: deal.address,
-          city: deal.city ?? city.trim(),
-          state: deal.state ?? state.trim().toUpperCase(),
+          city: deal.city ?? "",
+          state: deal.state ?? "",
           price: deal.listing_price ?? null,
           fairValue: deal.fair_value ?? null,
           estimatedRent: deal.estimated_monthly_rent ?? null,
@@ -355,11 +357,10 @@ export default function RealEstateWorkspaceV9() {
     const startedAt = performance.now();
     setSearchSeconds(null);
 
-    const nextCity = area ? "Map area" : city.trim();
-    const nextState = area ? "US" : state.trim().toUpperCase();
+    const location = area ? null : parseListingLocation(locationQuery);
 
-    if (!nextCity || !/^[A-Z]{2}$/.test(nextState)) {
-      setNotice("Enter a city and two-letter state code.");
+    if (!area && !location) {
+      setNotice("Enter a city and state, five-digit ZIP code, or complete property address.");
       setPhase("error");
       return;
     }
@@ -380,7 +381,7 @@ export default function RealEstateWorkspaceV9() {
     setSelected(null);
     resetFilters();
     setViewport(area ?? null);
-    setMapLocation(area ? "Map area" : `${nextCity}, ${nextState}`);
+    setMapLocation(area ? "Map area" : location!.mapTarget);
     setNotice("");
 
     if (!isSignedIn) {
@@ -389,8 +390,14 @@ export default function RealEstateWorkspaceV9() {
     }
 
     const query: BrowseQuery = {
-      city: nextCity, state: nextState, max_price: budget,
-      mode: "browse", ...(area ? {map_bounds: area} : {}), limit: 25,
+      city: area ? "Map area" : location!.city,
+      state: area ? "US" : location!.state,
+      max_price: budget,
+      mode: "browse",
+      ...(area ? {map_bounds: area} : {}),
+      ...(location?.zip_code ? {zip_code: location.zip_code} : {}),
+      ...(location?.property_address ? {property_address: location.property_address} : {}),
+      limit: 25,
     };
     const controller = new AbortController();
     requestRef.current = controller;
@@ -581,37 +588,29 @@ export default function RealEstateWorkspaceV9() {
         <form
           onSubmit={(event) => void search(event)}
           role="search"
-          className="nestrova-v10c-search mt-8 grid gap-3 rounded-[20px] border border-white/10 bg-white/[0.035] p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_110px_minmax(0,0.9fr)_auto] xl:items-end"
+          className="nestrova-v10c-search mt-8 grid gap-3 rounded-[20px] border border-white/10 bg-white/[0.035] p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,0.8fr)_auto] xl:items-end"
         >
           <label className="block min-w-0">
             <span className="mb-2 block text-xs font-medium text-slate-300">
-              City
+              Location
             </span>
-            <input
-              name="city"
-              required
-              value={city}
-              onChange={(event) => setCity(event.target.value)}
-              placeholder="Enter a city"
-              maxLength={100}
-              className="h-12 w-full rounded-xl border border-white/10 bg-[#101a25] px-4 text-sm text-white outline-none focus:border-[#6dd6c7]"
-            />
-          </label>
-
-          <label className="block min-w-0">
-            <span className="mb-2 block text-xs font-medium text-slate-300">
-              State
-            </span>
-            <input
-              name="state"
-               placeholder="e.g. CA"
-              required
-              maxLength={2}
-              pattern="[a-zA-Z]{2}"
-              value={state}
-              onChange={(event) => setState(event.target.value.toUpperCase())}
-              className="h-12 w-full rounded-xl border border-white/10 bg-[#101a25] px-4 text-sm uppercase text-white outline-none focus:border-[#6dd6c7]"
-            />
+            <div className="relative">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="pointer-events-none absolute left-4 top-4 h-4 w-4 text-[#7edfd1]">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m16 16 4 4" />
+              </svg>
+              <input
+                name="location"
+                required
+                value={locationQuery}
+                onChange={(event) => setLocationQuery(event.target.value)}
+                placeholder="City, ZIP code, or property address"
+                maxLength={300}
+                autoComplete="off"
+                spellCheck={false}
+                className="h-12 w-full rounded-xl border border-white/10 bg-[#101a25] pl-11 pr-4 text-sm text-white outline-none focus:border-[#6dd6c7]"
+              />
+            </div>
           </label>
 
           <label className="block min-w-0">
@@ -645,7 +644,7 @@ export default function RealEstateWorkspaceV9() {
         </form>
 
         <p className="mt-3 text-xs text-slate-400">
-          RentCast observed asking prices. Limited results; not a complete or live MLS feed.
+          Search by city and state, ZIP code, or full street address. RentCast observed asking prices; not a complete or live MLS feed.
         </p>
 
         <div className="nestrova-v10c-results-layout mt-8 grid min-w-0 gap-5 xl:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)]">
@@ -755,8 +754,12 @@ export default function RealEstateWorkspaceV9() {
 
             {phase === "results" && deals.length === 0 && (
               <div className="px-6 py-12 text-center text-sm leading-7 text-slate-400">
-                No eligible recent listings were returned for this search.
-                Try another location or price range.
+                {queryRef.current?.property_address
+                  ? "No matching recent active sale listing was returned. Check the full address, including unit and ZIP code."
+                  : "No eligible recent listings were returned for this search."}
+                {pageInfo?.next_offset != null
+                  ? " Load the next page to continue."
+                  : " Try another location or price range."}
               </div>
             )}
 

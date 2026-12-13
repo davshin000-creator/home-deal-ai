@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseListingLocation, type ListingLocation } from "@/lib/real-estate/listing-location";
 import { getCurrentUserProfile } from "@/lib/supabase/server";
 
 const HOME_DEAL_API_URL =
@@ -76,8 +77,38 @@ export async function POST(request: Request) {
       };
     }
 
-    const city = area ? "Map area" : String(body.city || "").trim();
-    const state = area ? "US" : String(body.state || "").trim().toUpperCase();
+    const hasZip = body.zip_code !== undefined;
+    const hasAddress = body.property_address !== undefined;
+
+    let location: ListingLocation | null = null;
+
+    if (hasZip || hasAddress) {
+      if (!paged || area || hasZip === hasAddress) {
+        return NextResponse.json(
+          { detail: "Invalid listing search location." },
+          { status: 400 }
+        );
+      }
+
+      const value = hasZip ? body.zip_code : body.property_address;
+
+      location = typeof value === "string"
+        ? parseListingLocation(value)
+        : null;
+
+      if (
+        !location ||
+        location.kind !== (hasZip ? "zip" : "address")
+      ) {
+        return NextResponse.json(
+          { detail: "Enter a valid ZIP code or complete US property address." },
+          { status: 400 }
+        );
+      }
+    }
+
+    const city = area ? "Map area" : location?.city ?? String(body.city || "").trim();
+    const state = area ? "US" : location?.state ?? String(body.state || "").trim().toUpperCase();
 
     const maxPrice = Number(body.max_price);
 
@@ -132,6 +163,8 @@ export async function POST(request: Request) {
 
           max_price: maxPrice,
           ...(bounds ? { map_bounds: bounds } : {}),
+          ...(location?.zip_code ? { zip_code: location.zip_code } : {}),
+          ...(location?.property_address ? { property_address: location.property_address } : {}),
           ...(paged ? { page_offset: body.page_offset, expected_page_size: body.expected_page_size } : {}),
 
           limit: Number(body.limit || 20),
@@ -174,7 +207,11 @@ export async function POST(request: Request) {
       }
     );
 
-    if (browse && (data.mode !== "browse" || !Array.isArray(data.deals) || (area && data.search_scope !== "viewport") || (paged && data.pagination?.offset !== body.page_offset))) {
+    if (browse && (data.mode !== "browse" || !Array.isArray(data.deals) || (area && data.search_scope !== "viewport") || (paged && data.pagination?.offset !== body.page_offset) ||
+      (location && (
+        data.search_scope !== location.kind ||
+        data.location_value !== (location.zip_code ?? location.property_address)
+      )))) {
       return NextResponse.json(
         { detail: "Listing search upgrade is not available." },
         { status: 502 }
