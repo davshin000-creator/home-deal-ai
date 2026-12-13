@@ -27,6 +27,7 @@ type Props = {
   onSelect?: (address: string) => void;
   viewport?: SearchBounds | null;
   searching?: boolean;
+  searchRevision?: number;
   onSearchArea?: (area: SearchBounds) => void;
 };
 
@@ -53,10 +54,11 @@ let loaderConfigured = false;
 
 export default function RealEstateAreaMapV9({
   location,
-  selectedAddress, listings, onSelect, viewport, searching, onSearchArea,
+  selectedAddress, listings, onSelect, viewport, searching, searchRevision, onSearchArea,
 }: Props) {
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
+  const cameraRef = useRef<{revision: number; center: google.maps.LatLngLiteral; zoom: number} | null>(null);
   const [areaNotice, setAreaNotice] = useState("");
 
   function searchVisibleArea() {
@@ -169,18 +171,20 @@ export default function RealEstateAreaMapV9({
 
         // NESTROVA_V9E17_US_OVERVIEW
         // Show the US before search; geocode only a selected location.
-        const geo = !markerRows.length && mapTarget.trim()
+        const previous = searchRevision !== undefined && cameraRef.current?.revision === searchRevision
+          ? cameraRef.current : null;
+        const geo = !previous && !markerRows.length && mapTarget.trim()
           ? await geocoder.geocode({ address: mapTarget })
           : null;
 
-        const position = viewport
+        const position = previous?.center ?? (viewport
           ? {
               lat: (viewport.south+viewport.north)/2,
               lng: (viewport.west+viewport.east)/2
             }
           : markerRows[0]?.position ?? (mapTarget.trim()
             ? geo?.results[0]?.geometry.location
-            : { lat: 39.8283, lng: -98.5795 });
+            : { lat: 39.8283, lng: -98.5795 }));
 
         if (markerRows.length || legacySelected) {
           await importLibrary("marker");
@@ -194,7 +198,7 @@ export default function RealEstateAreaMapV9({
 
         const map = new mapsLibrary.Map(nodeRef.current, {
           center: position,
-          zoom: markerRows.length ? 14 : legacySelected ? 15 : mapTarget.trim() ? 11 : 4,
+          zoom: previous?.zoom ?? (markerRows.length ? 14 : legacySelected ? 15 : mapTarget.trim() ? 11 : 4),
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: true,
@@ -205,7 +209,7 @@ export default function RealEstateAreaMapV9({
 
         mapRef.current = map;
 
-        if (viewport) map.fitBounds(viewport, 0);
+        if (viewport && !previous) map.fitBounds(viewport, 0);
 
         if (legacySelected) {
           markers.push(new google.maps.Marker({
@@ -352,7 +356,7 @@ export default function RealEstateAreaMapV9({
             map.addListener("idle", paint)
           );
 
-          if (!viewport && markerRows.length > 1 && markerRows.some(
+          if (!previous && !viewport && markerRows.length > 1 && markerRows.some(
             (item) =>
               item.position.lat !== markerRows[0].position.lat ||
               item.position.lng !== markerRows[0].position.lng
@@ -393,13 +397,20 @@ export default function RealEstateAreaMapV9({
       markerListeners.forEach((l) => l.remove());
       groupListeners.forEach((l) => l.remove());
       syncRef.current = null;
+      const center = mapRef.current?.getCenter();
+      const zoom = mapRef.current?.getZoom();
+
+      if (searchRevision !== undefined && center && zoom !== undefined && (markerRows.length > 0 || viewport)) {
+        cameraRef.current = {revision: searchRevision, center: center.toJSON(), zoom};
+      }
+
       mapRef.current = null;
       markers.forEach((m) => m.setMap(null));
       if (timeoutId !== undefined) {
         window.clearTimeout(timeoutId);
       }
     };
-  }, [mapTarget, legacySelected, markerRows, onSelect, viewport]);
+  }, [mapTarget, legacySelected, markerRows, onSelect, viewport, searchRevision]);
 
   return (
     <section className="flex min-w-0 flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#121d29]">

@@ -46,6 +46,11 @@ export async function POST(request: Request) {
       );
     }
 
+    const paged = browse && body.page_offset !== undefined;
+    if (paged && (!Number.isSafeInteger(body.page_offset) || body.page_offset < 0 || body.page_offset > 75 ||
+        (body.expected_page_size !== undefined && ![10,25].includes(body.expected_page_size)))) {
+      return NextResponse.json({ detail: "Invalid listing page." }, { status: 400 });
+    }
     const area = browse && body.map_bounds != null;
 
     let bounds: Record<string, number> | undefined;
@@ -106,7 +111,7 @@ export async function POST(request: Request) {
     const backendStartedAt = Date.now();
 
     const response = await fetch(
-      `${HOME_DEAL_API_URL}${area ? "/find-deals/browse-area" : browse ? "/find-deals/browse" : "/find-deals"}`,
+      `${HOME_DEAL_API_URL}${paged ? "/find-deals/browse-page" : area ? "/find-deals/browse-area" : browse ? "/find-deals/browse" : "/find-deals"}`,
       {
         method: "POST",
 
@@ -127,6 +132,7 @@ export async function POST(request: Request) {
 
           max_price: maxPrice,
           ...(bounds ? { map_bounds: bounds } : {}),
+          ...(paged ? { page_offset: body.page_offset, expected_page_size: body.expected_page_size } : {}),
 
           limit: Number(body.limit || 20),
 
@@ -168,7 +174,7 @@ export async function POST(request: Request) {
       }
     );
 
-    if (browse && (data.mode !== "browse" || !Array.isArray(data.deals) || (area && data.search_scope !== "viewport"))) {
+    if (browse && (data.mode !== "browse" || !Array.isArray(data.deals) || (area && data.search_scope !== "viewport") || (paged && data.pagination?.offset !== body.page_offset))) {
       return NextResponse.json(
         { detail: "Listing search upgrade is not available." },
         { status: 502 }

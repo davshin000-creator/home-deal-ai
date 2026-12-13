@@ -30,12 +30,74 @@ type Deal = {
 };
 
 type SearchResponse = {
+  pagination?: PageInfo;
   mode?: string;
   deals?: Deal[];
   detail?: string;
   count?: number;
   total_analyzed?: number;
 };
+
+type PageInfo = {
+  offset: number;
+  page_size: number;
+  provider_count: number;
+  next_offset: number | null;
+  end_reason: "page_cap" | "provider_end" | null;
+};
+
+type BrowseQuery = {
+  city: string;
+  state: string;
+  max_price: number;
+  mode: "browse";
+  limit: number;
+  map_bounds?: SearchBounds;
+};
+
+function checkedPage(payload: SearchResponse, offset: number, expected?: number): PageInfo {
+  const p = payload.pagination;
+  if (!p || p.offset !== offset || ![10,25].includes(p.page_size) ||
+      (expected !== undefined && p.page_size !== expected) ||
+      offset < 0 || offset % p.page_size || offset > 3*p.page_size ||
+      !Number.isSafeInteger(p.provider_count) || p.provider_count < 0 || p.provider_count > p.page_size ||
+      !Array.isArray(payload.deals) || payload.deals.length > p.provider_count) {
+    throw new Error("Invalid listing page. Start a new search.");
+  }
+
+  const full = p.provider_count === p.page_size;
+  const capped = full && offset >= 3*p.page_size;
+
+  if (p.next_offset !== (full && !capped ? offset+p.page_size : null) ||
+      p.end_reason !== (capped ? "page_cap" : full ? null : "provider_end")) {
+    throw new Error("Invalid pagination response.");
+  }
+
+  return p;
+}
+
+function mergeListings(previous: Deal[], incoming: Deal[]): Deal[] {
+  const addresses = new Set<string>();
+  const ids = new Set<string>();
+  const result: Deal[] = [];
+
+  for (const row of [...previous, ...incoming]) {
+    if (!row || typeof row.address !== "string") continue;
+
+    const address = row.address.trim().toLowerCase().replace(/\s+/g, " ");
+    const evidence = row.price_evidence as {current_listing?: {provider_property_id?: unknown}} | null | undefined;
+    const rawId = evidence?.current_listing?.provider_property_id;
+    const id = typeof rawId === "string" ? rawId.trim() : "";
+
+    if (!address || addresses.has(address) || (id && ids.has(id))) continue;
+
+    addresses.add(address);
+    if (id) ids.add(id);
+    result.push(row);
+  }
+
+  return result;
+}
 
 type Phase = "idle" | "loading" | "results" | "error" | "signin";
 
@@ -155,7 +217,7 @@ export default function RealEstateWorkspaceV9() {
     if (a.top < b.top || a.bottom > b.bottom) {
       list.scrollTop += a.top - b.top - 8;
     }
-  }, [selected, visible]);
+  }, [selected, sort]);
 
   const selectAddress = useCallback((address: string) => {
     setSelected(filtered.find((deal) => deal.address === address) ?? null);
@@ -170,6 +232,11 @@ export default function RealEstateWorkspaceV9() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [notice, setNotice] = useState("");
   const requestRef = useRef<AbortController | null>(null);
+  const queryRef = useRef<BrowseQuery | null>(null);
+  const [pageInfo, setPageInfo] = useState<PageInfo | null>(null);
+  const [moreLoading, setMoreLoading] = useState(false);
+  const [moreNotice, setMoreNotice] = useState("");
+  const [searchRevision, setSearchRevision] = useState(0);
 
   useEffect(() => {
     return () => requestRef.current?.abort();
@@ -284,7 +351,7 @@ export default function RealEstateWorkspaceV9() {
 
   async function search(event?: FormEvent<HTMLFormElement>, area?: SearchBounds) {
     event?.preventDefault();
-    if (phase === "loading") return;
+    if (requestRef.current || phase === "loading") return;
     const startedAt = performance.now();
     setSearchSeconds(null);
 
@@ -305,7 +372,10 @@ export default function RealEstateWorkspaceV9() {
       return;
     }
 
-    requestRef.current?.abort();
+    queryRef.current = null;
+    setPageInfo(null);
+    setMoreNotice("");
+    setSearchRevision(v => v + 1);
     setDeals([]);
     setSelected(null);
     resetFilters();
@@ -318,6 +388,10 @@ export default function RealEstateWorkspaceV9() {
       return;
     }
 
+    const query: BrowseQuery = {
+      city: nextCity, state: nextState, max_price: budget,
+      mode: "browse", ...(area ? {map_bounds: area} : {}), limit: 25,
+    };
     const controller = new AbortController();
     requestRef.current = controller;
     setPhase("loading");
@@ -328,14 +402,7 @@ export default function RealEstateWorkspaceV9() {
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({
-          city: nextCity,
-          state: nextState,
-          max_price: budget,
-          mode: "browse",
-          ...(area ? { map_bounds: area } : {}),
-          limit: 25,
-        }),
+        body: JSON.stringify({...query, page_offset: 0}),
       });
 
       const payload = (await response.json()) as SearchResponse;
@@ -356,10 +423,10 @@ export default function RealEstateWorkspaceV9() {
         throw new Error("Search response did not include a result list.");
       }
 
-      const validDeals = payload.deals.filter(
-        (deal): deal is Deal =>
-          Boolean(deal && typeof deal.address === "string" && deal.address.trim())
-      );
+      const page = checkedPage(payload, 0);
+      const validDeals = mergeListings([], payload.deals);
+      queryRef.current = query;
+      setPageInfo(page);
 
       setDeals(validDeals);
       setSelected(validDeals[0] ?? null);
@@ -371,6 +438,52 @@ export default function RealEstateWorkspaceV9() {
         error instanceof Error ? error.message : "Search connection failed."
       );
       setPhase("error");
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null;
+    }
+  }
+
+  async function loadMore() {
+    const query = queryRef.current;
+    const offset = pageInfo?.next_offset;
+
+    if (!query || !pageInfo || offset == null || requestRef.current || !isSignedIn) return;
+
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setMoreLoading(true);
+    setMoreNotice("");
+
+    try {
+      const response = await fetch("/api/find-deals", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({...query, page_offset: offset, expected_page_size: pageInfo.page_size}),
+      });
+
+      const payload = await response.json() as SearchResponse;
+      if (controller.signal.aborted) return;
+
+      if (!response.ok) throw new Error(typeof payload.detail === "string" ? payload.detail : "Unable to load more listings.");
+
+      if (payload.mode !== "browse" || !Array.isArray(payload.deals)) throw new Error("Invalid listing response.");
+
+      const page = checkedPage(payload, offset, pageInfo.page_size);
+      const merged = mergeListings(deals, payload.deals);
+
+      setDeals(merged);
+      setPageInfo(page);
+      setMoreNotice(`${merged.length-deals.length} additional unique listings loaded.`);
+
+    } catch (error) {
+      if (!controller.signal.aborted) setMoreNotice(error instanceof Error ? error.message : "Unable to load more listings.");
+    } finally {
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setMoreLoading(false);
+      }
     }
   }
 
@@ -524,7 +637,7 @@ export default function RealEstateWorkspaceV9() {
 
           <button
             type="submit"
-            disabled={phase === "loading"}
+            disabled={phase === "loading" || moreLoading}
             className="h-12 rounded-xl bg-[#6ed6c6] px-7 text-sm font-semibold text-[#102523] transition hover:bg-[#92e8dc] disabled:cursor-wait disabled:opacity-60"
           >
             {phase === "loading" ? "Searching..." : "Search"}
@@ -712,6 +825,20 @@ export default function RealEstateWorkspaceV9() {
               </div>
             )}
 
+            {phase === "results" && pageInfo && (
+              <div className="space-y-2 border-t border-white/10 p-4 text-xs text-slate-400">
+                {pageInfo.next_offset !== null ? (
+                  <>
+                    <button type="button" onClick={() => void loadMore()} disabled={moreLoading || !isSignedIn} className="w-full rounded-xl border border-[#70d6c6]/40 bg-[#70d6c6]/10 px-4 py-3 font-semibold text-[#91e8db] disabled:opacity-50">
+                      {moreLoading ? "Loading..." : "Load more listings"}
+                    </button>
+                    <p>Each uncached page uses one search allowance. Filters apply to loaded listings.</p>
+                  </>
+                ) : <p>{pageInfo.end_reason === "page_cap" ? "Search page limit reached. Refine your search to explore more." : "End of returned provider pages for this query."}</p>}
+                {moreNotice && <p role="status">{moreNotice}</p>}
+              </div>
+            )}
+
             {selected && phase === "results" && (
               <div className="border-t border-white/10 bg-[#0f1924] p-5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7edfd1]">
@@ -741,7 +868,8 @@ export default function RealEstateWorkspaceV9() {
             listings={filtered}
             onSelect={selectAddress}
             viewport={viewport}
-            searching={phase === "loading"}
+            searching={phase === "loading" || moreLoading}
+            searchRevision={searchRevision}
             onSearchArea={(area) => void search(undefined, area)}
           />
         </div>

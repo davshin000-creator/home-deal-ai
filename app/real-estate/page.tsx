@@ -545,7 +545,7 @@ export default function RealEstateDashboardPage() {
                       href="/saved"
                       className="text-sm font-semibold text-emerald-200/70 transition hover:text-emerald-200"
                     >
-                      View all ??
+                      View all
                     </Link>
                   </div>
 
