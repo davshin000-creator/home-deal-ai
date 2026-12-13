@@ -1,6 +1,7 @@
 "use client";
 import { listingPriceText } from "@/lib/real-estate/price-evidence-display";
 import { parseListingLocation } from "@/lib/real-estate/listing-location";
+import { PROPERTY_TYPES, parseListingFilters, describeListingFilters, type ListingFilters } from "@/lib/real-estate/listing-filters";
 
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -56,6 +57,7 @@ type BrowseQuery = {
   map_bounds?: SearchBounds;
   zip_code?: string;
   property_address?: string;
+  listing_filters?: ListingFilters;
 };
 
 function checkedPage(payload: SearchResponse, offset: number, expected?: number): PageInfo {
@@ -174,6 +176,7 @@ export default function RealEstateWorkspaceV9() {
 
   const [locationQuery, setLocationQuery] = useState("");
   const [maxPrice, setMaxPrice] = useState("0");
+  const [filterDraft, setFilterDraft] = useState<Record<string, string>>({});
 
   const [mapLocation, setMapLocation] = useState("");
   const [viewport, setViewport] = useState<SearchBounds | null>(null);
@@ -373,6 +376,25 @@ export default function RealEstateWorkspaceV9() {
       return;
     }
 
+    let filters: ListingFilters;
+
+    try {
+      const raw = Object.fromEntries(
+        Object.entries(filterDraft)
+          .filter(([, value]) => value !== "")
+          .map(([key, value]) => [
+            key, key === "property_type" ? value : Number(value)
+          ])
+      );
+
+      filters = parseListingFilters(raw, budget);
+
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Invalid search filters.");
+      setPhase("error");
+      return;
+    }
+
     queryRef.current = null;
     setPageInfo(null);
     setMoreNotice("");
@@ -393,6 +415,7 @@ export default function RealEstateWorkspaceV9() {
       city: area ? "Map area" : location!.city,
       state: area ? "US" : location!.state,
       max_price: budget,
+      ...(Object.keys(filters).length ? { listing_filters: filters } : {}),
       mode: "browse",
       ...(area ? {map_bounds: area} : {}),
       ...(location?.zip_code ? {zip_code: location.zip_code} : {}),
@@ -617,21 +640,17 @@ export default function RealEstateWorkspaceV9() {
             <span className="mb-2 block text-xs font-medium text-slate-300">
               Maximum price
             </span>
-            <select
+            <input
+              type="number"
               name="max_price"
-              value={maxPrice}
+              min={1}
+              max={Number.MAX_SAFE_INTEGER}
+              step={1}
+              value={maxPrice === "0" ? "" : maxPrice}
+              placeholder="Any price"
               onChange={(event) => setMaxPrice(event.target.value)}
               className="h-12 w-full rounded-xl border border-white/10 bg-[#101a25] px-3 text-sm text-white outline-none focus:border-[#6dd6c7]"
-            >
-              <option value="0">Any price</option>
-              <option value="500000">$500,000</option>
-              <option value="750000">$750,000</option>
-              <option value="1000000">$1,000,000</option>
-              <option value="1500000">$1,500,000</option>
-              <option value="2000000">$2,000,000</option>
-              <option value="3000000">$3,000,000</option>
-              <option value="5000000">$5,000,000</option>
-            </select>
+            />
           </label>
 
           <button
@@ -641,11 +660,87 @@ export default function RealEstateWorkspaceV9() {
           >
             {phase === "loading" ? "Searching..." : "Search"}
           </button>
+          <details className="col-span-full rounded-xl border border-white/10 bg-[#101a25]">
+            <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[#83dfd0]">
+              Advanced filters
+            </summary>
+
+            <div className="grid gap-3 border-t border-white/10 p-4 sm:grid-cols-2 xl:grid-cols-3">
+
+              {([
+                ["min_price", "Minimum price ($)", 1, 9007199254740991, 1],
+                ["min_beds", "Minimum bedrooms", 1, 100, 1],
+                ["min_baths", "Minimum bathrooms", 0.5, 100, 0.5],
+                ["min_sqft", "Minimum living area (sqft)", 1, 1000000, 1],
+                ["min_year", "Year built or later", 1600, 2100, 1],
+              ] as const).map(([key, label, min, max, step]) => (
+                <label key={key} className="block min-w-0">
+                  <span className="mb-2 block text-xs font-medium text-slate-300">{label}</span>
+                  <input
+                    type="number"
+                    min={min}
+                    max={max}
+                    step={step}
+                    value={filterDraft[key] ?? ""}
+                    placeholder="Any"
+                    onChange={(event) => setFilterDraft(old => ({...old, [key]: event.target.value}))}
+                    className="h-11 w-full rounded-xl border border-white/10 bg-[#172430] px-3 text-sm text-white outline-none focus:border-[#6dd6c7]"
+                  />
+                </label>
+              ))}
+
+              <label className="block min-w-0">
+                <span className="mb-2 block text-xs font-medium text-slate-300">Property type</span>
+                <select
+                  value={filterDraft.property_type ?? ""}
+                  onChange={(event) => setFilterDraft(old => ({...old, property_type: event.target.value}))}
+                  className="h-11 w-full rounded-xl border border-white/10 bg-[#172430] px-3 text-sm text-white"
+                >
+                  <option value="">All property types</option>
+                  {PROPERTY_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+                </select>
+              </label>
+
+              <div className="col-span-full flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  disabled={phase === "loading" || moreLoading}
+                  onClick={() => { setFilterDraft({}); setMaxPrice("0"); }}
+                  className="text-xs font-semibold text-slate-300 hover:text-white disabled:opacity-50"
+                >
+                  Reset search filters
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={phase === "loading" || moreLoading}
+                  className="rounded-xl bg-[#70d6c6] px-5 py-3 text-sm font-semibold text-[#102523] disabled:opacity-50"
+                >
+                  Search matching properties
+                </button>
+              </div>
+
+              <p className="col-span-full text-xs leading-5 text-slate-400">
+                Apply filters with Search or Search this area. Load more uses the last submitted criteria.
+              </p>
+
+            </div>
+          </details>
         </form>
 
         <p className="mt-3 text-xs text-slate-400">
           Search by city and state, ZIP code, or full street address. RentCast observed asking prices; not a complete or live MLS feed.
         </p>
+
+        {phase === "results" && queryRef.current && (
+          <div className="mt-3 rounded-lg border border-[#70d6c6]/15 bg-[#70d6c6]/5 px-4 py-3 text-xs text-slate-300">
+            <span className="font-semibold text-[#83dfd0]">Applied search: </span>
+            {describeListingFilters(
+              queryRef.current.listing_filters ?? {},
+              queryRef.current.max_price
+            )}
+          </div>
+        )}
 
         <div className="nestrova-v10c-results-layout mt-8 grid min-w-0 gap-5 xl:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)]">
           <section

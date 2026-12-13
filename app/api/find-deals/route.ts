@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseListingFilters, sameListingFilters, type ListingFilters } from "@/lib/real-estate/listing-filters";
 import { parseListingLocation, type ListingLocation } from "@/lib/real-estate/listing-location";
 import { getCurrentUserProfile } from "@/lib/supabase/server";
 
@@ -139,6 +140,28 @@ export async function POST(request: Request) {
       );
     }
 
+    let filters: ListingFilters = {};
+
+    if (body.listing_filters !== undefined) {
+
+      if (!paged) {
+        return NextResponse.json(
+          { detail: "Advanced filters require paged listing search." },
+          { status: 400 }
+        );
+      }
+
+      try {
+        filters = parseListingFilters(body.listing_filters, maxPrice);
+      } catch (error) {
+        return NextResponse.json(
+          { detail: error instanceof Error ? error.message : "Invalid filters." },
+          { status: 400 }
+        );
+      }
+    }
+
+    const hasFilters = Object.keys(filters).length > 0;
     const backendStartedAt = Date.now();
 
     const response = await fetch(
@@ -162,6 +185,7 @@ export async function POST(request: Request) {
           state,
 
           max_price: maxPrice,
+          ...(hasFilters ? { listing_filters: filters } : {}),
           ...(bounds ? { map_bounds: bounds } : {}),
           ...(location?.zip_code ? { zip_code: location.zip_code } : {}),
           ...(location?.property_address ? { property_address: location.property_address } : {}),
@@ -206,6 +230,13 @@ export async function POST(request: Request) {
           Date.now() - requestStartedAt,
       }
     );
+
+    if (hasFilters && !sameListingFilters(data.listing_filters, filters)) {
+      return NextResponse.json(
+        { detail: "Advanced search is not available or the filter response is invalid." },
+        { status: 502 }
+      );
+    }
 
     if (browse && (data.mode !== "browse" || !Array.isArray(data.deals) || (area && data.search_scope !== "viewport") || (paged && data.pagination?.offset !== body.page_offset) ||
       (location && (
