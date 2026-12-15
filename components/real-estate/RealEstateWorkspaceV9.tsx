@@ -729,6 +729,18 @@ export default function RealEstateWorkspaceV9() {
             </div>
           </details>
         </form>
+        {!isSignedIn && (
+          <p data-price-sample="v1"
+            className="mt-3 text-sm leading-6 text-slate-300">
+            Sign in to search listings, or{" "}
+            <Link
+              href="/is-this-house-overpriced"
+              prefetch={false}
+              className="font-semibold text-[#88efd5] underline underline-offset-4">
+              see a sample price check
+            </Link>{" "}without an account.
+          </p>
+        )}
 
         <p className="mt-3 text-xs text-slate-400">
           Search by city and state, ZIP code, or full street address. RentCast observed asking prices; not a complete or live MLS feed.
