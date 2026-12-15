@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import HoustonRentV2 from "./HoustonRentV2";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { generateMarketSummary } from "@/lib/market-ai";
@@ -29,10 +30,10 @@ export async function generateMetadata({
   }
 
   return {
-    title: market.slug === "sacramento"
+    title: market.slug === "houston" ? "Free Houston Rental Income Calculator | Nestrova" : market.slug === "sacramento"
       ? "Sacramento Rental Property Analysis & Market Estimates | Nestrova"
       : `${market.city} Real Estate Market Analysis | Nestrova`,
-    description: market.slug === "sacramento"
+    description: market.slug === "houston" ? "Enter a home price, monthly rent and vacancy rate to calculate annual rental income and gross yield for a Houston property. No sign-up required." : market.slug === "sacramento"
       ? "Review Sacramento rental property estimates, gross rental yield, vacancy, operating costs and projected cash flow. Verify current rents before investing."
       : `Explore the ${market.city}, ${market.state} real estate market, including estimated home prices, rent, rental yield, and Nestrova investment score.`,
     alternates: {
@@ -138,6 +139,7 @@ export default async function MarketPage({ params }: MarketPageProps) {
           <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-6xl">
             {market.city} Real Estate Market
           </h1>
+      {market.slug === "houston" && <HoustonRentV2 price={market.medianPrice} rent={market.averageRent} />}
 <p className="mt-4 max-w-3xl text-sm leading-6 text-slate-500">
   The market figures and scores on this page are
   estimates from a stored reference dataset, not
