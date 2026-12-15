@@ -1,4 +1,5 @@
 "use client";
+import PriceCheck from "@/components/real-estate/PriceCheckV12F";
 
 import {
   readPriceEvidence,
@@ -23,6 +24,7 @@ export default function PropertyPriceDetailsV11({
 
   return (
     <>
+      <PriceCheck row={result}>
       <div className={tile}>
         <dt className="text-xs text-slate-400">
           {p.listing
@@ -59,6 +61,7 @@ export default function PropertyPriceDetailsV11({
         </dd>
       </div>
 
+      </PriceCheck>
       <div className={tile}>
         <dt className="text-xs text-slate-400">Last recorded sale</dt>
         <dd className="mt-2 break-words text-lg font-semibold text-white">

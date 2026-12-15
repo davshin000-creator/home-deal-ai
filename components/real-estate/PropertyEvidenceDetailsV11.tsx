@@ -1,4 +1,5 @@
 "use client";
+import PriceCheck from "@/components/real-estate/PriceCheckV12F";
 import { useEffect, useRef, useState } from "react";
 import { parseListingLocation } from "@/lib/real-estate/listing-location";
 
@@ -467,6 +468,7 @@ export default function PropertyEvidenceDetailsV11({
 
   return (
     <div className="my-4 space-y-4 border-t border-white/10 pt-4">
+      <dl className="empty:hidden"><PriceCheck key={JSON.stringify([deal.address,propertyId])} row={deal} address={deal.address} /></dl>
       <PropertyFacts title="Property overview" rows={overview} />
 
       <div>
