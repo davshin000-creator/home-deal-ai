@@ -112,3 +112,47 @@ export function listingPriceText(row: unknown, now = Date.now()): string {
     ? "Not available"
     : priceUSD(p.input)+" (unverified)";
 }
+
+export function compareAsks(row:unknown, price:unknown) {
+  const h=obj(row), e=obj(h.price_evidence);
+  const num=(x:unknown)=>typeof x==="number" && x>=0 && x<=1e12 ? x : NaN;
+  const key=(x:unknown)=>typeof x==="string" ? x.toLowerCase().replace(/[^a-z0-9]/g,"") : "";
+  const zip=typeof h.address==="string" && h.address.trim().match(/\b\d{5}$/)?.[0];
+  const area=num(h.square_footage), type=h.property_type;
+  if (!zip || !(area>=100 && area<=50000 && num(price)>0) ||
+      !Array.isArray(h.comparables) || e.comparable_price_kind!=="listing_asking_price" ||
+      e.identity!=="exact_normalized_address" || e.currency!=="USD" || e.schema_version!==1 ||
+      typeof type!=="string" || !["Single Family","Condo","Townhouse","Manufactured"].includes(type))
+    return null;
+
+  const rows=h.comparables.map(obj);
+  const exclude=(field:string)=>{
+    const seen=new Set<string>(), bad=new Set(["",key(h.address),key(h.property_id),
+      key(obj(e.current_listing).provider_property_id)]);
+    for(const c of rows){
+      const k=key(c[field]);
+      if(seen.has(k)) bad.add(k);
+      seen.add(k);
+    }
+    return bad;
+  };
+  const ids=exclude("id"), addresses=exclude("address");
+  const unit=(p:number,a:number)=>Math.round(100*p/a)/100;
+  const matches=rows.filter(c=>{
+    const a=num(c.square_footage), d=num(c.distance_miles);
+    return !ids.has(key(c.id)) && !addresses.has(key(c.address)) &&
+      c.zip_code===zip && c.property_type===type && c.listing_type==="Standard" &&
+      (c.status==="Active" || c.status==="Inactive") && num(c.price)/a>=.01 &&
+      d>0 && d<=2 && num(c.days_old)<=90 && a>=area*.75 && a<=area*1.25 &&
+      Math.abs(num(c.bedrooms)-num(h.bedrooms))<=1 &&
+      Math.abs(num(c.bathrooms)-num(h.bathrooms))<=1;
+  });
+  const values=matches.map(c=>num(c.price)/num(c.square_footage)).sort((a,b)=>a-b);
+  const n=values.length, i=Math.floor(n/2);
+  if(n<3) return {n,stats:null};
+  const own=unit(num(price),area), median=unit(values[i]+values[n-1-i],2);
+  const lower=values.filter(x=>unit(x,1)<own).length;
+  const tied=values.some(x=>unit(x,1)===own);
+  const active=matches.filter(c=>c.status==="Active").length;
+  return {n,stats:{own,median,rank:lower+1,tied,active}};
+}

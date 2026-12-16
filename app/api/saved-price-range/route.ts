@@ -1,5 +1,5 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { readPriceEvidence } from "@/lib/real-estate/price-evidence-display";
+import { compareAsks, readPriceEvidence } from "@/lib/real-estate/price-evidence-display";
 
 const reply = (data: unknown = null, status = 200) =>
   Response.json(data, {
@@ -9,7 +9,7 @@ const reply = (data: unknown = null, status = 200) =>
 
 export async function POST(req: Request) {
   try {
-    const address = (await req.json().catch(() => null))?.address;
+    const {address,price} = await req.json().catch(()=>null) ?? {};
 
     if (typeof address !== "string" ||
         !address.trim() || address.length > 400)
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
     const now = Date.now(), since = now - 7*86400000;
 
     const {data:d,error} = await db.from("deal_history")
-      .select("created_at,fair_value,listing_price,a:result_json->>address,e:result_json->price_evidence")
+      .select("created_at,fair_value,listing_price,a:result_json->>address,e:result_json->price_evidence,square_footage:result_json->square_footage,bedrooms:result_json->bedrooms,bathrooms:result_json->bathrooms,property_type:result_json->property_type,property_id:result_json->property_id,comparables:result_json->comparables")
       .eq("user_id",user.id)
       .eq("address",address.trim())
       .gte("created_at",new Date(since).toISOString())
@@ -51,6 +51,7 @@ export async function POST(req: Request) {
     return reply({
       range:p.range,
       market:p.market,
+      peers:compareAsks({...d,address:d.a,price_evidence:d.e},price),
       saved:new Date(time).toISOString().slice(0,10)
     });
 

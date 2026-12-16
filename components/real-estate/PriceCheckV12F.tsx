@@ -1,12 +1,14 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import { readPriceEvidence } from "@/lib/real-estate/price-evidence-display";
+import { compareAsks, readPriceEvidence } from "@/lib/real-estate/price-evidence-display";
 
 type Saved = {
   range: [number,number];
   market: number;
   saved: string;
+  request: string;
+  peers?: ReturnType<typeof compareAsks>;
 };
 
 const usd = new Intl.NumberFormat("en-US",{
@@ -36,6 +38,7 @@ export default function PriceCheck({
   })?.price_evidence?.current_listing?.fresh_until;
 
   const lookup = ask && !p.range ? address : undefined;
+  const request = lookup && JSON.stringify({address:lookup,price:p.input});
 
   useEffect(()=>{
     if (!ask || !expiry) return;
@@ -49,7 +52,7 @@ export default function PriceCheck({
   },[ask,expiry]);
 
   useEffect(()=>{
-    if (!lookup) return;
+    if (!request) return;
 
     const ctl = new AbortController();
 
@@ -60,14 +63,14 @@ export default function PriceCheck({
           signal:ctl.signal,
           cache:"no-store",
           headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({address:lookup})
+          body:request
         });
 
         const data = r.ok ? await r.json() : null;
 
         if (!ctl.signal.aborted &&
             typeof data?.saved==="string")
-          setSaved(data);
+          setSaved({...data,request});
 
       } catch {}
     },350);
@@ -76,9 +79,9 @@ export default function PriceCheck({
       clearTimeout(id);
       ctl.abort();
     };
-  },[lookup]);
+  },[request]);
 
-  const evidence = p.range ? p : lookup ? saved : null;
+  const evidence = p.range ? p : request && saved?.request===request ? saved : null;
   const price = p.input;
 
   if (!price ||
@@ -97,6 +100,9 @@ export default function PriceCheck({
       !(lo<hi && lo<=market && market<=hi))
     return children ?? null;
 
+  const peers=p.range ? compareAsks(row,price) : saved?.peers;
+  const s=peers?.stats;
+  const gap=s ? 100*(s.own-s.median)/s.median : 0;
   const state = price<lo
     ? "Below range"
     : price>hi
@@ -163,6 +169,31 @@ export default function PriceCheck({
         <p className="border-t border-white/10 pt-3 text-sm">
           {delta} the {usd(market)} estimate.
         </p>
+
+        <div className="space-y-2 rounded-xl bg-white/5 p-3 text-xs leading-5 text-slate-300">
+          <div className="flex flex-wrap justify-between gap-1">
+            <span>Range width</span>
+            <strong className="text-white">{(100*(hi-lo)/market).toFixed(2)}% of estimate</strong>
+          </div>
+          {s && peers ? (
+            <div className="border-t border-white/10 pt-2">
+              <div className="flex flex-wrap justify-between gap-1 font-semibold text-sm text-white">
+                <span>Nearby asks per sq ft</span>
+                <span className="text-[#98eadc]">{gap===0 ? "At median" :
+                  (Math.abs(gap)<0.05?"<0.1":Math.abs(gap).toFixed(1))+
+                  (gap<0?"% below median":"% above median")}</span>
+              </div>
+              <p>{ask?"Asking price":"Analysis input"} {usd(s.own)} &middot; Median {usd(s.median)}</p>
+              <p>{peers.n} similar listings &middot; {s.active} active at analysis</p>
+              <p>{s.tied?"Tied for #":"Rank #"}{s.rank} of {peers.n+1} &middot; Lowest first</p>
+            </div>
+          ) : <p>{peers ? peers.n+" of 3 required comparable listings" : "Comparable asking prices unavailable"}</p>}
+          <details>
+            <summary className="cursor-pointer text-[#98eadc]">How to read this comparison</summary>
+            <p className="mt-1">Range width is the difference between the high and low estimates divided by the estimated value. Accuracy against closed sales is unverified.</p>
+            <p>The rank includes this home. We use asking prices from active or inactive listings up to 90 days old at analysis. Matches are within 2 miles, in the same ZIP and of the same type, with floor area within 25% and a difference of up to one bedroom and one bathroom.</p>
+          </details>
+        </div>
 
         <p className="text-xs leading-5 text-slate-400">
           {ask
