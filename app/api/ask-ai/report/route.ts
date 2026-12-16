@@ -55,6 +55,7 @@ function buildReportHtml({
     ? (((fairValue - listingPrice) / fairValue) * 100).toFixed(1)
     : "0.0";
 
+  const available = Number.isFinite(property.expected_appreciation) && fairValue > 0;
   const annualAppreciation =
     safeNumber(property.expected_appreciation) / 100;
 
@@ -119,8 +120,8 @@ function buildReportHtml({
         </p>
 
         <p>
-          Projected 5-year value:
-          <strong>${money(forecastRows[3].value)}</strong>
+          5-year scenario:
+          <strong>${available ? money(forecastRows[3].value) : "Unavailable"}</strong>
         </p>
 
         <p>
@@ -469,14 +470,11 @@ function buildReportHtml({
       <div class="card">
 
         <div class="label">
-          Confidence
+          Combined score
         </div>
 
         <div class="value">
-          ${safeNumber(
-            property.confidence_score,
-            50
-          )}%
+          ${Number.isFinite(property.confidence_score) ? property.confidence_score+"/100" : "Unavailable"}
         </div>
 
       </div>
@@ -489,18 +487,17 @@ function buildReportHtml({
   <section class="page">
 
     <h2>
-      Price Forecast Timeline
+      Score-based price scenario
     </h2>
 
     <p class="muted">
-      Simple projection based on current fair value
-      and expected appreciation.
+      ${available ? "Scenario using a score-based annual assumption." : "Price scenario unavailable."}
     </p>
 
 
     <div class="bar-wrap">
 
-      ${forecastRows
+      ${(available ? forecastRows : [])
         .map(
           (item) => `
             <div class="bar-row">
@@ -621,16 +618,8 @@ export async function POST(request: Request) {
           property.estimated_monthly_cash_flow
         ),
 
-      expected_appreciation:
-        safeNumber(
-          property.expected_appreciation
-        ),
-
-      confidence_score:
-        safeNumber(
-          property.confidence_score,
-          50
-        ),
+      annual_score_assumption_pct: Number.isFinite(property.expected_appreciation) ? property.expected_appreciation : null,
+      combined_score: Number.isFinite(property.confidence_score) ? property.confidence_score : null,
 
       summary:
         property.summary,

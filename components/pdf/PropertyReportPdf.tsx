@@ -416,9 +416,7 @@ export default function PropertyReportPdf({
               Forecast Score
             </Text>
             <Text style={pdfTheme.metricValue}>
-              {Math.round(
-                forecastScore,
-              )}
+              {Number.isFinite(property?.forecast_score) ? Math.round(forecastScore) : "Unavailable"}
             </Text>
           </View>
 
@@ -427,21 +425,16 @@ export default function PropertyReportPdf({
               Neighborhood
             </Text>
             <Text style={pdfTheme.metricValue}>
-              {Math.round(
-                neighborhoodScore,
-              )}
+              {Number.isFinite(property?.neighborhood_score) ? Math.round(neighborhoodScore) : "Unavailable"}
             </Text>
           </View>
 
           <View style={pdfTheme.metricCard}>
             <Text style={pdfTheme.label}>
-              AI Confidence
+              Combined score
             </Text>
             <Text style={pdfTheme.metricValue}>
-              {Math.round(
-                confidence,
-              )}
-              %
+              {Number.isFinite(property?.confidence_score) ? Math.round(confidence)+"/100" : "Unavailable"}
             </Text>
           </View>
         </View>
@@ -568,8 +561,8 @@ export default function PropertyReportPdf({
           5-Year Value Outlook
         </Text>
 
-        <Text style={pdfTheme.bodyMuted}>
-          Scenario projections use the current Nestrova expected appreciation estimate.
+        {Number.isFinite(property?.expected_appreciation) && fairValue>0 ? <><Text style={pdfTheme.bodyMuted}>
+          Scenarios use the score-based annual assumption plus or minus two percentage points.
         </Text>
 
         <View
@@ -736,6 +729,7 @@ export default function PropertyReportPdf({
           </View>
         </View>
 
+        </> : <Text style={pdfTheme.bodyMuted}>Price scenarios unavailable.</Text>}
         <Text style={pdfTheme.footer}>
           Scenario estimates are not guarantees of future value.
         </Text>

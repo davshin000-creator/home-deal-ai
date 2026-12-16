@@ -1143,7 +1143,7 @@ const resultLocation = result
 
                   <p className="max-w-xl text-sm leading-6 text-white/35">
                     A visual breakdown of deal quality, market outlook,
-                    neighborhood strength, and AI confidence.
+                    neighborhood strength, and the combined score.
                   </p>
                 </div>
 
@@ -1158,9 +1158,9 @@ const resultLocation = result
                     description="Overall investment opportunity"
                   />
 
-                  <ScoreProgressCard
+                  {Number.isFinite(result.forecast_score) && (<ScoreProgressCard
                     title="Forecast"
-                    value={result.forecast_score ?? 0}
+                    value={result.forecast_score}
                     tone="cyan"
                     icon={
                       <TrendUpIcon className="h-5 w-5" />
@@ -1169,12 +1169,12 @@ const resultLocation = result
                       result.forecast_outlook ||
                       "Future market outlook"
                     }
-                  />
+                  />)}
 
-                  <ScoreProgressCard
+                  {Number.isFinite(result.neighborhood_score) && (<ScoreProgressCard
                     title="Neighborhood"
                     value={
-                      result.neighborhood_score ?? 0
+                      result.neighborhood_score
                     }
                     tone="amber"
                     icon={
@@ -1185,19 +1185,19 @@ const resultLocation = result
                         ? `Neighborhood grade ${result.neighborhood_grade}`
                         : "Local market quality"
                     }
-                  />
+                  />)}
 
-                  <ScoreProgressCard
-                    title="AI Confidence"
+                  {Number.isFinite(result.confidence_score) && (<ScoreProgressCard
+                    title="Combined score"
                     value={
-                      result.confidence_score ?? 90
+                      result.confidence_score
                     }
                     tone="violet"
                     icon={
                       <BrainIcon className="h-5 w-5" />
                     }
-                    description="Research confidence level"
-                  />
+                    description="Average of deal, forecast and neighborhood scores"
+                  />)}
                 </div>
               </div>
 
@@ -1269,6 +1269,7 @@ const resultLocation = result
   </div>
 )}
 
+{countryCode==="US" && <FiveYearForecast key={result.address} home={result} />}
 <FloatingAIAssistant
   propertyContext={{
     address: result.address,
@@ -1384,20 +1385,17 @@ const resultLocation = result
 
                     <h3 className="mt-3 break-words text-2xl font-black tracking-[-0.045em] [overflow-wrap:anywhere]">
                       {result.forecast_outlook ||
-                        "Forecast Ready"}
+                        "Outlook unavailable"}
                     </h3>
                   </div>
 
                   <div className="shrink-0 rounded-[16px] border border-cyan-300/15 bg-cyan-300/10 px-4 py-3 text-right">
                     <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-cyan-200/45">
-                      Appreciation
+                      Annual score assumption
                     </p>
 
                     <p className="mt-1 text-xl font-black text-cyan-100">
-                      {Number(
-                        result.expected_appreciation ?? 0,
-                      ).toFixed(1)}
-                      %
+                      {Number.isFinite(result.expected_appreciation) ? result.expected_appreciation!.toFixed(1)+"%" : "Unavailable"}
                     </p>
                   </div>
                 </div>
