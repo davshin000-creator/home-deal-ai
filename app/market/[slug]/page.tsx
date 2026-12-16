@@ -30,12 +30,8 @@ export async function generateMetadata({
   }
 
   return {
-    title: market.slug === "houston" ? "Free Houston Rental Income Calculator | Nestrova" : market.slug === "sacramento"
-      ? "Sacramento Rental Property Analysis & Market Estimates | Nestrova"
-      : `${market.city} Real Estate Market Analysis | Nestrova`,
-    description: market.slug === "houston" ? "Enter a home price, monthly rent and vacancy rate to calculate annual rental income and gross yield for a Houston property. No sign-up required." : market.slug === "sacramento"
-      ? "Review Sacramento rental property estimates, gross rental yield, vacancy, operating costs and projected cash flow. Verify current rents before investing."
-      : `Explore the ${market.city}, ${market.state} real estate market, including estimated home prices, rent, rental yield, and Nestrova investment score.`,
+    title: market.slug === "houston" ? "Free Houston Rental Income Calculator | Nestrova" : market.slug === "austin" ? "Free Austin Rental ROI Calculator | Nestrova" : market.slug === "sacramento" ? "Free Sacramento Break-Even Rent Calculator | Nestrova" : `${market.city} Real Estate Market Analysis | Nestrova`,
+    description: market.slug === "houston" ? "Enter a home price, monthly rent and vacancy rate to calculate annual rental income and gross yield for a Houston property. No sign-up required." : market.slug === "austin" ? "Estimate cash flow and annual cash-on-cash return for an Austin rental. Enter rent, vacancy, costs and cash invested. No sign-up." : market.slug === "sacramento" ? "How much rent covers your costs in Sacramento? Check vacancy, monthly cash flow and break-even rent. No sign-up." : `Explore the ${market.city}, ${market.state} real estate market, including estimated home prices, rent, rental yield, and Nestrova investment score.`,
     alternates: {
       canonical: `https://nestrovaai.com/market/${market.slug}`,
     },
@@ -139,7 +135,7 @@ export default async function MarketPage({ params }: MarketPageProps) {
           <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-6xl">
             {market.city} Real Estate Market
           </h1>
-      {market.slug === "houston" && <HoustonRentV2 price={market.medianPrice} rent={market.averageRent} />}
+      {["houston","austin","sacramento"].includes(market.slug) && <HoustonRentV2 key={market.slug} slug={market.slug} price={market.medianPrice} rent={market.averageRent} />}
 <p className="mt-4 max-w-3xl text-sm leading-6 text-slate-500">
   The market figures and scores on this page are
   estimates from a stored reference dataset, not
