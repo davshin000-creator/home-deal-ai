@@ -1,3 +1,4 @@
+import PriceGapUS from "@/components/PriceGapUS";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
@@ -130,6 +131,7 @@ const schema = {
           AI-powered valuation, rental estimate, investment score,
           comparable sales, and market insights.
         </p>
+        <PriceGapUS key={city.slug} city={city} />
       </section>
     
     <section className="mt-16 border-t pt-10">

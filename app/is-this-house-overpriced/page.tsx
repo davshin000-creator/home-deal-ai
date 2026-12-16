@@ -1,4 +1,5 @@
 ﻿import type { Metadata } from "next";
+import PriceGapUS from "@/components/PriceGapUS";
 import Link from "next/link";
 import SiteFooter from "@/components/site/SiteFooter";
 
@@ -178,6 +179,7 @@ export default function IsThisHouseOverpricedPage() {
             <h1 className="mt-7 max-w-5xl text-5xl font-semibold leading-[0.94] tracking-[-0.07em] md:text-7xl xl:text-8xl">
               Is this house overpriced?
             </h1>
+<a href="#us-price-gap" className="mt-4 inline-block font-semibold text-teal-300 underline underline-offset-4">Compare nearby sales free</a>
 
             <p className="mt-7 max-w-3xl text-lg leading-8 text-white/58 md:text-xl">
               Compare the asking price with estimated fair value, rent
@@ -257,6 +259,7 @@ export default function IsThisHouseOverpricedPage() {
             </div>
           </aside>
         </section>
+        <PriceGapUS />
 
         <section className="border-t border-white/10 py-24">
           <div className="max-w-4xl">
