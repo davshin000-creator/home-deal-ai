@@ -1,5 +1,6 @@
 "use client";
 import PropertyPriceDetailsV11 from "@/components/real-estate/report/PropertyPriceDetailsV11";
+import LocalMarketContext from "@/components/real-estate/LocalMarketContextV12P";
 
 
 import Link from "next/link";
@@ -924,6 +925,7 @@ const resultLocation = result
       </dd>
     </div>
   </dl>
+  {countryCode === "US" && <LocalMarketContext address={result.address} className="mt-4" />}
 </section>
             </section>
 
