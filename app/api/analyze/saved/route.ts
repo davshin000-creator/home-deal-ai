@@ -4,7 +4,17 @@ import {
   getCurrentUserProfile,
 } from "@/lib/supabase/server";
 
-// V9F7A: Read a previous analysis without consuming analysis usage.
+function savedAnalysisUnavailable() {
+  return NextResponse.json(
+    {
+      code: "SAVED_ANALYSIS_UNAVAILABLE",
+      error: "Saved analysis is temporarily unavailable. Please try again shortly.",
+    },
+    { status: 503, headers: { "Cache-Control": "private, no-store" } }
+  );
+}
+
+// Read the stored detailed report without consuming analysis usage.
 export async function GET(request: Request) {
   try {
     const { user } = await getCurrentUserProfile();
@@ -28,17 +38,21 @@ export async function GET(request: Request) {
 
     const admin = createSupabaseAdminClient();
 
-    // Only the current user's previous reports may be read.
-    const history = await admin
-      .from("analysis_history")
-      .select("analysis, created_at")
+    // Full reports and price evidence live in deal_history, scoped to their owner.
+    const deal = await admin
+      .from("deal_history")
+      .select("result_json, created_at")
       .eq("user_id", user.id)
       .eq("address", address)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
 
-    const saved = history.data?.analysis;
+    if (deal.error) {
+      return savedAnalysisUnavailable();
+    }
+
+    const saved = deal.data?.result_json;
 
     if (
       saved &&
@@ -50,35 +64,6 @@ export async function GET(request: Request) {
       return NextResponse.json(
         {
           analysis: saved,
-          source: "analysis_history",
-          saved_at: history.data?.created_at ?? null,
-        },
-        { headers: { "Cache-Control": "private, no-store" } }
-      );
-    }
-
-    // Older analyses may have been written to deal_history instead.
-    const deal = await admin
-      .from("deal_history")
-      .select("result_json, created_at")
-      .eq("user_id", user.id)
-      .eq("address", address)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    const older = deal.data?.result_json;
-
-    if (
-      older &&
-      typeof older === "object" &&
-      !Array.isArray(older) &&
-      typeof older.address === "string" &&
-      typeof older.fair_value === "number"
-    ) {
-      return NextResponse.json(
-        {
-          analysis: older,
           source: "deal_history",
           saved_at: deal.data?.created_at ?? null,
         },
@@ -94,9 +79,6 @@ export async function GET(request: Request) {
       { status: 404, headers: { "Cache-Control": "private, no-store" } }
     );
   } catch {
-    return NextResponse.json(
-      { error: "Saved analysis could not be loaded." },
-      { status: 500, headers: { "Cache-Control": "private, no-store" } }
-    );
+    return savedAnalysisUnavailable();
   }
 }

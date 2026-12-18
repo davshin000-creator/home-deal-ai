@@ -453,19 +453,18 @@ const hasUnlimitedAnalysis =
       created_at: new Date().toISOString(),
     });
 
+    // analysis_history stores summary columns; the full report is in deal_history.
     const historyPayload = {
       user_id: user.id,
       address: data.address,
       listing_price: data.listing_price,
       fair_value: data.fair_value,
       estimated_monthly_rent: data.estimated_monthly_rent,
-      discount_percent: data.discount_percent,
       gross_rent_yield: data.gross_rent_yield,
       deal_score: data.deal_score,
-      overall_score: data.overall_score ?? data.deal_score ?? null,
       status: data.status,
+      estimated_monthly_cash_flow: data.estimated_monthly_cash_flow,
       summary: data.summary,
-      analysis: data,
     };
 
     const analysisHistoryWrite = admin
