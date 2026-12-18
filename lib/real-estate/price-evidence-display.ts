@@ -118,7 +118,13 @@ export function listingPriceText(row: unknown, now = Date.now()): string {
     : priceUSD(p.input)+" (unverified)";
 }
 
-export function compareAsks(row:unknown, price:unknown) {
+type AskGroup = {
+  n:number;
+  stats:{own:number;median:number;rank:number;tied:boolean;active:number}|null;
+};
+
+export function compareAsks(row:unknown, price:unknown):
+  (AskGroup & {newConstruction?:AskGroup|null})|null {
   const h=obj(row), e=obj(h.price_evidence);
   const num=(x:unknown)=>typeof x==="number" && x>=0 && x<=1e12 ? x : NaN;
   const key=(x:unknown)=>typeof x==="string" ? x.toLowerCase().replace(/[^a-z0-9]/g,"") : "";
@@ -143,21 +149,25 @@ export function compareAsks(row:unknown, price:unknown) {
   };
   const ids=exclude("id"), addresses=exclude("address");
   const unit=(p:number,a:number)=>Math.round(100*p/a)/100;
-  const matches=rows.filter(c=>{
-    const a=num(c.square_footage), d=num(c.distance_miles);
-    return !ids.has(key(c.id)) && !addresses.has(key(c.address)) &&
-      c.zip_code===zip && c.property_type===type && c.listing_type==="Standard" &&
-      (c.status==="Active" || c.status==="Inactive") && num(c.price)/a>=.01 &&
-      d>0 && d<=2 && num(c.days_old)<=90 && a>=area*.75 && a<=area*1.25 &&
-      Math.abs(num(c.bedrooms)-num(h.bedrooms))<=1 &&
-      Math.abs(num(c.bathrooms)-num(h.bathrooms))<=1;
-  });
-  const values=matches.map(c=>num(c.price)/num(c.square_footage)).sort((a,b)=>a-b);
-  const n=values.length, i=Math.floor(n/2);
-  if(n<3) return {n,stats:null};
-  const own=unit(num(price),area), median=unit(values[i]+values[n-1-i],2);
-  const lower=values.filter(x=>unit(x,1)<own).length;
-  const tied=values.some(x=>unit(x,1)===own);
-  const active=matches.filter(c=>c.status==="Active").length;
-  return {n,stats:{own,median,rank:lower+1,tied,active}};
+  const group=(listingType:"Standard"|"New Construction"):AskGroup=>{
+    const matches=rows.filter(c=>{
+      const a=num(c.square_footage), d=num(c.distance_miles);
+      return !ids.has(key(c.id)) && !addresses.has(key(c.address)) &&
+        c.zip_code===zip && c.property_type===type && c.listing_type===listingType &&
+        (c.status==="Active" || c.status==="Inactive") && num(c.price)/a>=.01 &&
+        d>0 && d<=2 && num(c.days_old)<=90 && a>=area*.75 && a<=area*1.25 &&
+        Math.abs(num(c.bedrooms)-num(h.bedrooms))<=1 &&
+        Math.abs(num(c.bathrooms)-num(h.bathrooms))<=1;
+    });
+    const values=matches.map(c=>num(c.price)/num(c.square_footage)).sort((a,b)=>a-b);
+    const n=values.length, i=Math.floor(n/2);
+    if(n<3) return {n,stats:null};
+    const own=unit(num(price),area), median=unit(values[i]+values[n-1-i],2);
+    const lower=values.filter(x=>unit(x,1)<own).length;
+    const tied=values.some(x=>unit(x,1)===own);
+    const active=matches.filter(c=>c.status==="Active").length;
+    return {n,stats:{own,median,rank:lower+1,tied,active}};
+  };
+  const standard=group("Standard"), newConstruction=group("New Construction");
+  return {...standard,newConstruction:newConstruction.n ? newConstruction : null};
 }

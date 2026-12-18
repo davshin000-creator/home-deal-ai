@@ -10,6 +10,8 @@ type Saved = {
   peers?: ReturnType<typeof compareAsks>;
 };
 
+type PeerGroup = Pick<NonNullable<ReturnType<typeof compareAsks>>,"n"|"stats">;
+
 type LookupState = {
   request:string;
   status:"loading"|"empty"|"error";
@@ -33,16 +35,20 @@ function readSaved(value:unknown):Saved|null {
   if (!Number.isFinite(date) || new Date(date).toISOString().slice(0,10)!==d.saved ||
       date>today || date<today-7*86400000) return null;
 
-  let peers=d.peers ?? null;
-  if (peers) {
-    const s=peers.stats;
-    if (!Number.isSafeInteger(peers.n) || peers.n<0 ||
-        (s===null ? peers.n>=3 : !s || peers.n<3 ||
-          !valid(s.own) || !valid(s.median) ||
-          !Number.isSafeInteger(s.rank) || s.rank<1 || s.rank>peers.n+1 ||
-          !Number.isSafeInteger(s.active) || s.active<0 || s.active>peers.n ||
-          typeof s.tied!=="boolean")) peers=null;
-  }
+  const readGroup=(value:unknown):PeerGroup|null=>{
+    if (!value || typeof value!=="object" || Array.isArray(value)) return null;
+    const g=value as Partial<PeerGroup>, n=g.n, s=g.stats;
+    if (typeof n!=="number" || !Number.isSafeInteger(n) || n<0) return null;
+    if (s===null) return n<3 ? {n,stats:null} : null;
+    if (!s || typeof s!=="object" || Array.isArray(s) || n<3 ||
+        !valid(s.own) || !valid(s.median) ||
+        !Number.isSafeInteger(s.rank) || s.rank<1 || s.rank>n+1 ||
+        !Number.isSafeInteger(s.active) || s.active<0 || s.active>n ||
+        typeof s.tied!=="boolean") return null;
+    return {n,stats:{own:s.own,median:s.median,rank:s.rank,tied:s.tied,active:s.active}};
+  };
+  const standard=readGroup(d.peers);
+  const peers=standard ? {...standard,newConstruction:readGroup(d.peers?.newConstruction)} : null;
   return {range:[d.range[0],d.range[1]],market:d.market,saved:d.saved,peers};
 }
 
@@ -165,8 +171,11 @@ export default function PriceCheck({
     return unavailable;
 
   const peers=p.range ? compareAsks(row,price) : saved?.peers;
-  const s=peers?.stats;
-  const gap=s ? 100*(s.own-s.median)/s.median : 0;
+  const comparisons=[
+    {title:"Standard listing asks per sq ft",label:"standard listings",group:peers},
+    {title:"New-construction asks per sq ft",label:"new-construction listings",group:peers?.newConstruction},
+  ].flatMap(({title,label,group})=>group?.stats
+    ? [{title,label,n:group.n,stats:group.stats}] : []);
   const state = price<lo
     ? "Below range"
     : price>hi
@@ -239,23 +248,28 @@ export default function PriceCheck({
             <span>Range width</span>
             <strong className="text-white">{(100*(hi-lo)/market).toFixed(2)}% of estimate</strong>
           </div>
-          {s && peers ? (
-            <div className="border-t border-white/10 pt-2">
+          {comparisons.length ? comparisons.map(({title,label,n,stats:s})=>{
+            const gap=100*(s.own-s.median)/s.median;
+            return <div key={title} className="border-t border-white/10 pt-2">
               <div className="flex flex-wrap justify-between gap-1 font-semibold text-sm text-white">
-                <span>Nearby asks per sq ft</span>
+                <span>{title}</span>
                 <span className="text-[#98eadc]">{gap===0 ? "At median" :
                   (Math.abs(gap)<0.05?"<0.1":Math.abs(gap).toFixed(1))+
                   (gap<0?"% below median":"% above median")}</span>
               </div>
               <p>{ask?"Asking price":"Analysis input"} {usd(s.own)} &middot; Median {usd(s.median)}</p>
-              <p>{peers.n} similar listings &middot; {s.active} active at analysis</p>
-              <p>{s.tied?"Tied for #":"Rank #"}{s.rank} of {peers.n+1} &middot; Lowest first</p>
-            </div>
-          ) : <p>{peers ? peers.n+" of 3 required comparable listings" : "Comparable asking prices unavailable"}</p>}
+              <p>{n} {label} &middot; {s.active} active at analysis</p>
+              <p>{s.tied?"Tied for #":"Rank #"}{s.rank} of {n+1} &middot; Lowest first</p>
+            </div>;
+          }) : <>
+            <p>{peers ? peers.n+" of 3 required standard comparable listings" : "Comparable asking prices unavailable"}</p>
+            {peers?.newConstruction && <p>{peers.newConstruction.n} of 3 required new-construction comparable listings</p>}
+          </>}
           <details>
             <summary className="cursor-pointer text-[#98eadc]">How to read this comparison</summary>
             <p className="mt-1">Range width is the difference between the high and low estimates divided by the estimated value. Accuracy against closed sales is unverified.</p>
-            <p>The rank includes this home. We use asking prices from active or inactive listings up to 90 days old at analysis. Matches are within 2 miles, in the same ZIP and of the same type, with floor area within 25% and a difference of up to one bedroom and one bathroom.</p>
+            <p>The rank includes this home. We use asking prices from active or inactive listings last seen active within 90 days of the analysis. Matches are within 2 miles, in the same ZIP and of the same type, with floor area within 25% and a difference of up to one bedroom and one bathroom.</p>
+            <p>Standard and new-construction listings are compared separately. Each group needs at least three matches. The labels describe the comparison listings.</p>
           </details>
         </div>
 
