@@ -14,6 +14,8 @@ import RealEstateAnalyzeShell from "@/components/shell/RealEstateAnalyzeShell";
 import { formatRealEstateCurrency } from "@/lib/real-estate/global/formatters";
 import { readPriceEvidence, priceUSD } from "@/lib/real-estate/price-evidence-display";
 import { comparablePriceLabel, rankedComparables } from "@/lib/real-estate/comparable-display";
+import { readAnalysisScores } from "@/lib/real-estate/analysis-score-display";
+import { prepareAnalysisPresentation, negotiationSavingsBasis } from "@/lib/real-estate/analysis-presentation";
 import { parseRealEstateLocation } from "@/lib/real-estate/global/location-parser";
 import {
   getRealEstateCountryConfig,
@@ -73,6 +75,8 @@ type NegotiationResult = {
 };
 
 type AnalysisResult = {
+  analysis_schema_version?: number;
+  evidence_notice?: string;
   address: string;
   listing_price: number;
   fair_value: number;
@@ -202,8 +206,14 @@ export default function AnalyzePage() {
   const loanTermYears = 30;
   const [isPro, setIsPro] = useState(false);
   const [isAllAccess, setIsAllAccess] = useState(false);
-  const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [, refreshPriceEvidence] = useState(0);
+  const [rawResult, setResult] = useState<AnalysisResult | null>(null);
+  const [priceEvidenceRevision, refreshPriceEvidence] = useState(0);
+  const observedPriceFresh = readPriceEvidence(rawResult).listing?.fresh ?? null;
+  const presentation = useMemo(
+    () => rawResult ? prepareAnalysisPresentation(rawResult, { country: countryCode }) : null,
+    [rawResult, countryCode, priceEvidenceRevision, observedPriceFresh],
+  );
+  const result = presentation?.result ?? null;
   const [loading, setLoading] = useState(false);
   const [analysisSeconds, setAnalysisSeconds] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -664,7 +674,7 @@ const usageResponse = await fetch(
         brainScore: overallScore,
         recommendation: result.status,
 
-        summary: result.summary,
+        summary: [presentation?.notice, result.summary].filter(Boolean).join(" "),
 
 imageUrl:
   result.image_url ??
@@ -740,6 +750,7 @@ risks: [],
     () => Number(result?.overall_score ?? result?.deal_score ?? 0),
     [result]
   );
+  const componentScores = readAnalysisScores(result);
 
   const grade = getGrade(overallScore);
   const priceEvidence = readPriceEvidence(result);
@@ -861,14 +872,14 @@ const resultLocation = result
   </div>
 ) : null}
 
-            <div className={`nestrova-v10c-form-grid grid gap-3 md:grid-cols-6 ${result ? "mt-5" : "mt-8"}`}>
-              <div className="md:col-span-3">
+            <div className={`nestrova-v10c-form-grid grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-[minmax(0,1fr)_minmax(10rem,0.55fr)_auto] ${result ? "mt-5" : "mt-8"}`}>
+              <div className="min-w-0 md:col-span-2 2xl:col-span-1">
                 <AddressAutocomplete
                   value={address}
                   onChange={setAddress}
                 />
               </div>
-              <input className={`rounded-2xl border border-white/10 bg-black/25 px-4 text-sm font-semibold text-white outline-none placeholder:text-white/25 focus:border-white/25 ${result ? "h-12" : "h-14"}`} placeholder="Listing price" value={listingPrice} onChange={(e) => setListingPrice(e.target.value)} />
+              <input className={`min-w-0 w-full rounded-2xl border border-white/10 bg-black/25 px-4 text-sm font-semibold text-white outline-none placeholder:text-white/25 focus:border-white/25 md:min-w-[10rem] ${result ? "h-12" : "h-14"}`} aria-label="Listing price" inputMode="decimal" placeholder="Listing price" value={listingPrice} onChange={(e) => setListingPrice(e.target.value)} />
               <div className="nestrova-v10c-mobile-goal md:hidden">
   <label className="mb-2 block text-sm font-semibold text-white/70">
     What is your goal?
@@ -885,7 +896,7 @@ const resultLocation = result
     <option value="research">Just Researching</option>
   </select>
 </div>
-              <button onClick={analyzeProperty} disabled={loading || !isLoaded} className={`rounded-2xl bg-emerald-300 px-5 text-sm font-bold text-black shadow-[0_18px_60px_rgba(110,231,183,0.12)] transition hover:-translate-y-0.5 hover:bg-emerald-200 disabled:cursor-not-allowed disabled:bg-white/[0.07] disabled:text-white/25 disabled:shadow-none disabled:hover:translate-y-0 md:col-span-2 ${result ? "h-12" : "h-14"}`}>
+              <button onClick={analyzeProperty} disabled={loading || !isLoaded} className={`min-w-0 w-full rounded-2xl bg-emerald-300 px-5 text-sm font-bold text-black shadow-[0_18px_60px_rgba(110,231,183,0.12)] transition hover:-translate-y-0.5 hover:bg-emerald-200 disabled:cursor-not-allowed disabled:bg-white/[0.07] disabled:text-white/25 disabled:shadow-none disabled:hover:translate-y-0 ${result ? "h-12" : "h-14"}`}>
                 {loading ? "Analyzing..." : "Analyze"}
               </button>
             </div>
@@ -908,6 +919,11 @@ const resultLocation = result
 </div>
 
             {message && <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.07] p-4 text-sm text-white/70">{message}</div>}
+            {presentation?.notice && (
+              <p role="note" className="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/[0.06] p-4 text-sm leading-6 text-amber-100/90">
+                {presentation.notice}
+              </p>
+            )}
           </div>
 
           <aside
@@ -1274,19 +1290,19 @@ const resultLocation = result
                 </div>
 
                 <div className="mt-5 grid auto-rows-fr gap-4 sm:grid-cols-2 2xl:grid-cols-4">
-                  <ScoreProgressCard
+                  {componentScores.deal !== null && (<ScoreProgressCard
                     title="Deal Score"
-                    value={overallScore}
+                    value={componentScores.deal}
                     tone="emerald"
                     icon={
                       <GaugeIcon className="h-5 w-5" />
                     }
-                    description="Overall investment opportunity"
-                  />
+                    description="Property deal assessment"
+                  />)}
 
-                  {Number.isFinite(result.forecast_score) && (<ScoreProgressCard
+                  {componentScores.forecast !== null && (<ScoreProgressCard
                     title="Forecast"
-                    value={result.forecast_score}
+                    value={componentScores.forecast}
                     tone="cyan"
                     icon={
                       <TrendUpIcon className="h-5 w-5" />
@@ -1297,10 +1313,10 @@ const resultLocation = result
                     }
                   />)}
 
-                  {Number.isFinite(result.neighborhood_score) && (<ScoreProgressCard
+                  {componentScores.neighborhood !== null && (<ScoreProgressCard
                     title="Neighborhood"
                     value={
-                      result.neighborhood_score
+                      componentScores.neighborhood
                     }
                     tone="amber"
                     icon={
@@ -1313,10 +1329,10 @@ const resultLocation = result
                     }
                   />)}
 
-                  {Number.isFinite(result.confidence_score) && (<ScoreProgressCard
+                  {componentScores.combined !== null && (<ScoreProgressCard
                     title="Combined score"
                     value={
-                      result.confidence_score
+                      componentScores.combined
                     }
                     tone="violet"
                     icon={
@@ -1399,6 +1415,9 @@ const resultLocation = result
 <FloatingAIAssistant
   propertyContext={{
     address: result.address,
+    year_built: result.year_built,
+    analysis_schema_version: result.analysis_schema_version,
+    evidence_notice: result.evidence_notice,
     listing_price: result.listing_price,
     fair_value: result.fair_value,
     fair_value_low: result.fair_value_low,
@@ -1446,28 +1465,40 @@ const resultLocation = result
         : ""
     }
   >
-    <div className="mt-5 grid gap-4 md:grid-cols-3">
-      <div>
+    <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="text-xs text-white/40">Suggested Offer</p>
         <p className="mt-2 text-2xl font-semibold">
           {moneyForCountry(result.negotiation?.suggested_offer)}
         </p>
       </div>
 
-      <div>
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <p className="text-xs text-white/40">Target Offer</p>
+        <p className="mt-2 text-2xl font-semibold">
+          {moneyForCountry(result.negotiation?.recommended_target)}
+        </p>
+      </div>
+
+      <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="text-xs text-white/40">Maximum Offer</p>
         <p className="mt-2 text-2xl font-semibold">
           {moneyForCountry(result.negotiation?.maximum_offer)}
         </p>
       </div>
 
-      <div>
+      <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="text-xs text-white/40">Potential Savings</p>
         <p className="mt-2 text-2xl font-semibold text-emerald-300">
           {moneyForCountry(result.negotiation?.estimated_savings)}
         </p>
       </div>
     </div>
+    <p className="mt-4 text-xs leading-5 text-white/50">
+      {negotiationSavingsBasis(result)
+        ? "Potential savings compares the analysis input price with the target offer, with a minimum of zero. Values are rounded and transaction costs are excluded."
+        : "The calculation basis for the reported savings is unavailable. Compare the offers with the analysis input price before making a decision."}
+    </p>
 
     <div className="mt-6 rounded-2xl border border-white/10 bg-black/20 p-4 text-sm leading-7 text-white/65">
       {result.negotiation?.strategy}
@@ -1477,7 +1508,7 @@ const resultLocation = result
   {isGuestResult && !guestUnlocked && (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/55 px-6 text-center backdrop-blur-sm">
       <p className="text-sm font-semibold text-white">
-        Unlock your negotiation strategy &amp; offer range ??free
+        Unlock your negotiation strategy and offer range for free.
       </p>
 
       <div className="flex w-full max-w-sm flex-col gap-2 sm:flex-row">

@@ -420,7 +420,7 @@ const hasUnlimitedAnalysis =
       estimated_monthly_rent: Number(data.estimated_monthly_rent || 0),
       discount_percent: Number(data.discount_percent || 0),
       gross_rent_yield: Number(data.gross_rent_yield || 0),
-      deal_score: Number(data.deal_score || data.overall_score || 0),
+      deal_score: Number(data.deal_score ?? data.overall_score ?? 0),
       status: data.status || "Analyzed",
       estimated_monthly_cash_flow: Number(
         data.estimated_monthly_cash_flow || 0,
@@ -444,7 +444,7 @@ const hasUnlimitedAnalysis =
       page_path: "/analyze",
       metadata: {
         address,
-        score: data.deal_score || data.overall_score || 0,
+        score: data.deal_score ?? data.overall_score ?? 0,
         status: data.status || "",
         subscription_type: subscriptionType,
         usage_count: newCount,
