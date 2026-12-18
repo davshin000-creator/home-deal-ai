@@ -3,17 +3,19 @@ import PriceCheck from "@/components/real-estate/PriceCheckV12F";
 import LocalMarketContext from "@/components/real-estate/LocalMarketContextV12P";
 import { useEffect, useRef, useState } from "react";
 import { parseListingLocation } from "@/lib/real-estate/listing-location";
+import { readPriceEvidence } from "@/lib/real-estate/price-evidence-display";
 
 type Property = {
   address: string;
   year_built?: number | null;
   square_footage?: number | null;
+  listing_price?: number | null;
   price_evidence?: unknown;
 };
 
 type HistoryRow = {
   date: string;
-  price: number;
+  amount: number;
 };
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -54,24 +56,20 @@ function validDay(value: unknown): value is string {
     value <= new Date().toISOString().slice(0, 10);
 }
 
-function readListingHistory(value: unknown): HistoryRow[] {
-  const raw = listingEvidence(value)?.listing_history;
-
-  if (!Array.isArray(raw)) return [];
-
+function readSaleHistory(value: unknown) {
   const dates = new Map<string, number | null>();
 
-  for (const item of raw) {
+  for (const item of Array.isArray(value) ? value : []) {
 
     const row = record(item);
-    const date = row?.listing_date;
-    const price = row?.last_known_asking_price;
+    const date = row?.date;
+    const amount = row?.amount;
 
-    if (!validDay(date) || !positive(price)) continue;
+    if (!validDay(date) || !positive(amount)) continue;
 
     if (!dates.has(date)) {
-      dates.set(date, price);
-    } else if (dates.get(date) !== price) {
+      dates.set(date, amount);
+    } else if (dates.get(date) !== amount) {
       // Do not select an arbitrary price for conflicting entries.
       dates.set(date, null);
     }
@@ -79,18 +77,17 @@ function readListingHistory(value: unknown): HistoryRow[] {
 
   const result: HistoryRow[] = [];
 
-  for (const [date, price] of dates) {
-    if (positive(price)) result.push({date, price});
+  for (const [date, amount] of dates) {
+    if (positive(amount)) result.push({date, amount});
   }
 
-  return result
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 20);
+  return {
+    rows: result.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20),
+    conflicting: [...dates.values()].some(amount => amount === null)
+  };
 }
 
-function askingPerSqft(value: unknown, sqft: unknown): number | null {
-  const amount = listingEvidence(value)?.amount;
-
+function askingPerSqft(amount: unknown, sqft: unknown): number | null {
   if (!positive(amount) || !positive(sqft)) return null;
 
   const result = amount / sqft;
@@ -263,19 +260,8 @@ function PropertyRecordHistory({
     }
   }
 
-  const history = Array.isArray(result?.sale_history)
-    ? result.sale_history.flatMap(item => {
-
-        const row = record(item);
-        const date = row?.date;
-        const amount = row?.amount;
-
-        return validDay(date) && positive(amount)
-          ? [{date,amount}]
-          : [];
-
-      }).slice(0,20)
-    : [];
+  const sales = readSaleHistory(result?.sale_history);
+  const history = sales.rows;
 
   const full = result?.kind === "record";
   const facts = full ? recordFacts(result?.facts) : [];
@@ -373,7 +359,7 @@ function PropertyRecordHistory({
         </p>
       )}
 
-      {result?.conflicting_sale_dates_omitted === true && (
+      {(result?.conflicting_sale_dates_omitted === true || sales.conflicting) && (
         <p className="text-xs text-amber-200">
           Conflicting sale entries were omitted.
         </p>
@@ -452,12 +438,13 @@ export default function PropertyEvidenceDetailsV11({
   deal: Property;
 }) {
 
-  const history = readListingHistory(deal.price_evidence);
+  const prices = readPriceEvidence(deal);
+  const history = prices.history;
   const rawId = listingEvidence(deal.price_evidence)?.provider_property_id;
   const propertyId = typeof rawId === "string" ? rawId : null;
 
   const perSqft = askingPerSqft(
-    deal.price_evidence,
+    prices.listing?.amount,
     deal.square_footage
   );
 
@@ -465,7 +452,10 @@ export default function PropertyEvidenceDetailsV11({
   if (constructionYear(deal.year_built)) {
     overview.push(["Year built", String(deal.year_built)]);
   }
-  if (perSqft !== null) overview.push(["Asking price / sqft", usd(perSqft)]);
+  if (perSqft !== null) overview.push([
+    prices.listing?.fresh ? "Asking price / sqft" : "Last observed ask / sqft",
+    usd(perSqft)
+  ]);
 
   return (
     <div className="my-4 space-y-4 border-t border-white/10 pt-4">
@@ -507,7 +497,7 @@ export default function PropertyEvidenceDetailsV11({
                       {row.date}
                     </td>
                     <td className="px-3 py-3 text-right font-semibold text-white">
-                      {usd(row.price)}
+                      {usd(row.amount)}
                     </td>
                   </tr>
                 ))}
@@ -516,7 +506,7 @@ export default function PropertyEvidenceDetailsV11({
           </div>
         ) : (
           <div className="mt-2 rounded-xl border border-white/10 bg-[#14212d] p-3 text-xs leading-5 text-slate-400">
-            No historical asking prices were returned for this listing.
+            Historical asking prices are unavailable for this listing.
           </div>
         )}
       </div>

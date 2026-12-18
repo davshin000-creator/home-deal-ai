@@ -121,8 +121,10 @@ function sortListings(rows: Deal[], sort: string) {
   return [...rows].sort((a, b) => {
     const x = a.listing_price, y = b.listing_price;
 
-    if (typeof x !== "number" || !Number.isFinite(x)) return typeof y === "number" && Number.isFinite(y) ? 1 : 0;
-    if (typeof y !== "number" || !Number.isFinite(y)) return -1;
+    const validX = typeof x === "number" && Number.isFinite(x) && x > 0;
+    const validY = typeof y === "number" && Number.isFinite(y) && y > 0;
+    if (!validX) return validY ? 1 : 0;
+    if (!validY) return -1;
 
     return sort === "asc" ? x - y : y - x;
   });

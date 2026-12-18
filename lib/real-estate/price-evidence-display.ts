@@ -80,14 +80,19 @@ export function readPriceEvidence(value: unknown, now = Date.now()) {
     saleDate && saleAmount !== null
     ? {date:saleDate,amount:saleAmount} : null;
 
-  const history = listingValid && Array.isArray(l.listing_history)
-    ? l.listing_history.slice(0,100).flatMap(item => {
-        const h=obj(item);
-        const d=day(h.listing_date,now);
-        const p=money(h.last_known_asking_price);
-        return d && p!==null ? [{date:d,amount:p}] : [];
-      }).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20)
-    : [];
+  const historyByDate = new Map<string, number | null>();
+  if (listingValid && Array.isArray(l.listing_history)) {
+    for (const item of l.listing_history) {
+      const h=obj(item), d=day(h.listing_date,now);
+      const p=money(h.last_known_asking_price);
+      if (!d || p===null) continue;
+      if (!historyByDate.has(d)) historyByDate.set(d,p);
+      else if (historyByDate.get(d)!==p) historyByDate.set(d,null);
+    }
+  }
+  const history = [...historyByDate].flatMap(([date,amount]) =>
+    amount!==null ? [{date,amount}] : []
+  ).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20);
 
   return {
     input,market,range,

@@ -5,6 +5,8 @@
   SparkIcon,
 } from "@/components/ui/NestrovaIcons";
 
+import { comparableDistance, comparableScore, rankedComparables } from "@/lib/real-estate/comparable-display";
+
 type ComparableProperty = {
   id?: string | null;
   address?: string | null;
@@ -25,13 +27,14 @@ type ComparableProperty = {
 
 type ComparablePropertiesProps = {
   comparables?: ComparableProperty[] | null;
+  priceLabel?: string;
 };
 
 function money(value?: number | null) {
   if (
     value === null ||
     value === undefined ||
-    !Number.isFinite(value)
+    !Number.isFinite(value) || value <= 0
   ) {
     return "—";
   }
@@ -57,15 +60,9 @@ function numberOrDash(
 
 export default function ComparableProperties({
   comparables,
+  priceLabel = "Price type unverified",
 }: ComparablePropertiesProps) {
-  const ranked = [...(comparables ?? [])]
-    .filter((item) => item.address)
-    .sort(
-      (a, b) =>
-        Number(b.similarity_score ?? 0) -
-        Number(a.similarity_score ?? 0),
-    )
-    .slice(0, 5);
+  const ranked = rankedComparables(comparables);
 
   if (ranked.length === 0) {
     return null;
@@ -73,6 +70,11 @@ export default function ComparableProperties({
 
   const best = ranked[0];
   const others = ranked.slice(1);
+  const score = comparableScore(best.similarity_score);
+  const correlation = typeof best.rentcast_correlation === "number" &&
+    Number.isFinite(best.rentcast_correlation) &&
+    best.rentcast_correlation >= 0 && best.rentcast_correlation <= 1
+    ? Math.round(best.rentcast_correlation * 100) : null;
 
   return (
     <section className="min-w-0">
@@ -89,7 +91,7 @@ export default function ComparableProperties({
               </p>
 
               <p className="mt-1 text-xs text-white/30">
-                Ranked using RentCast similarity and Nestrova weighting
+                {score === null ? "Available property comparisons" : "Ranked by reported similarity"}
               </p>
             </div>
           </div>
@@ -113,7 +115,7 @@ export default function ComparableProperties({
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.15em] text-emerald-200">
                   <SparkIcon className="h-3.5 w-3.5" />
-                  Best Match
+                  {score === null ? "Comparable reference" : "Highest reported similarity"}
                 </div>
 
                 <h3 className="mt-5 break-words text-3xl font-black tracking-[-0.055em] [overflow-wrap:anywhere]">
@@ -137,11 +139,7 @@ export default function ComparableProperties({
                 </p>
 
                 <p className="mt-1 text-3xl font-black text-emerald-100">
-                  {Math.round(
-                    Number(
-                      best.similarity_score ?? 0,
-                    ),
-                  )}
+                  {score ?? "Unavailable"}
                 </p>
               </div>
             </div>
@@ -149,7 +147,7 @@ export default function ComparableProperties({
             <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 [
-                  "Price",
+                  priceLabel,
                   money(best.price),
                 ],
                 [
@@ -193,10 +191,7 @@ export default function ComparableProperties({
                 </p>
 
                 <p className="mt-2 text-sm font-bold text-white/72">
-                  {Number(
-                    best.distance_miles ?? 0,
-                  ).toFixed(2)}
-                  {" "}mi
+                  {comparableDistance(best.distance_miles)}
                 </p>
               </div>
 
@@ -228,27 +223,20 @@ export default function ComparableProperties({
             <GaugeIcon className="h-4 w-4" />
 
             <p className="text-[10px] font-bold uppercase tracking-[0.17em]">
-              Why this match ranks first
+              Available comparison details
             </p>
           </div>
 
           <div className="mt-5 space-y-3">
             {[
-              `${Math.round(
-                Number(
-                  best.rentcast_correlation ??
-                    0,
-                ) * 100,
-              )}% RentCast correlation`,
+              correlation === null ? "Correlation unavailable" : `${correlation}% RentCast correlation`,
               `${best.bedrooms ?? "—"} bed / ${
                 best.bathrooms ?? "—"
               } bath configuration`,
               `${numberOrDash(
                 best.square_footage,
               )} sqft living area`,
-              `${Number(
-                best.distance_miles ?? 0,
-              ).toFixed(2)} miles from subject property`,
+              comparableDistance(best.distance_miles),
               best.year_built
                 ? `Built in ${best.year_built}`
                 : "Construction year unavailable",
@@ -290,16 +278,12 @@ export default function ComparableProperties({
                 </div>
 
                 <span className="shrink-0 rounded-full border border-cyan-300/15 bg-cyan-300/10 px-3 py-1.5 text-xs font-black text-cyan-100">
-                  {Math.round(
-                    Number(
-                      property.similarity_score ??
-                        0,
-                    ),
-                  )}
+                  {comparableScore(property.similarity_score) ?? "Unavailable"}
                 </span>
               </div>
 
-              <p className="mt-4 text-2xl font-black text-white">
+              <p className="mt-4 text-[10px] text-white/40">{priceLabel}</p>
+              <p className="mt-1 text-2xl font-black text-white">
                 {money(property.price)}
               </p>
 
@@ -322,10 +306,7 @@ export default function ComparableProperties({
               </div>
 
               <div className="mt-auto pt-5 text-xs text-white/30">
-                {Number(
-                  property.distance_miles ?? 0,
-                ).toFixed(2)}{" "}
-                mi away
+                {comparableDistance(property.distance_miles)}
               </div>
             </article>
           ))}

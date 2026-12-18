@@ -4,6 +4,8 @@
   SparkIcon,
 } from "@/components/ui/NestrovaIcons";
 
+import { comparableDistance, comparableScore } from "@/lib/real-estate/comparable-display";
+
 type ComparableProperty = {
   address?: string | null;
   price?: number | null;
@@ -28,13 +30,15 @@ type AIHeadToHeadProps = {
   };
 
   bestComparable?: ComparableProperty | null;
+  priceLabel?: string;
+  comparablePriceLabel?: string;
 };
 
 function money(value?: number | null) {
   if (
     value === null ||
     value === undefined ||
-    !Number.isFinite(value)
+    !Number.isFinite(value) || value <= 0
   ) {
     return "—";
   }
@@ -57,23 +61,23 @@ function numberOrDash(value?: number | null) {
 export default function AIHeadToHead({
   current,
   bestComparable,
+  priceLabel = "Analysis input price",
+  comparablePriceLabel = "Price type unverified",
 }: AIHeadToHeadProps) {
   if (!bestComparable) {
     return null;
   }
 
-  const similarity = Math.round(
-    Number(bestComparable.similarity_score ?? 0),
-  );
+  const similarity = comparableScore(bestComparable.similarity_score);
 
   const rows = [
     {
       label: "Price",
-      current: money(current.listingPrice),
-      comparable: money(bestComparable.price),
+      current: <>{money(current.listingPrice)}<span className="mt-1 block text-xs font-normal text-white/45">{priceLabel}</span></>,
+      comparable: <>{money(bestComparable.price)}<span className="mt-1 block text-xs font-normal text-white/45">{comparablePriceLabel}</span></>,
     },
     {
-      label: "Fair Value",
+      label: "Estimated market value",
       current: money(current.fairValue),
       comparable: "Not analyzed",
     },
@@ -107,20 +111,12 @@ export default function AIHeadToHead({
     {
       label: "Distance",
       current: "Subject",
-      comparable:
-        bestComparable.distance_miles ===
-          null ||
-        bestComparable.distance_miles ===
-          undefined
-          ? "—"
-          : `${Number(
-              bestComparable.distance_miles,
-            ).toFixed(2)} mi`,
+      comparable: comparableDistance(bestComparable.distance_miles),
     },
     {
       label: "Similarity",
       current: "Reference",
-      comparable: `${similarity} / 100`,
+      comparable: similarity === null ? "Unavailable" : `${similarity} / 100`,
     },
     {
       label: "Market Status",
@@ -148,13 +144,13 @@ export default function AIHeadToHead({
                 </p>
 
                 <p className="mt-1 text-xs text-white/30">
-                  Subject property vs strongest comparable
+                  Subject property and comparison reference
                 </p>
               </div>
             </div>
 
             <h2 className="mt-5 break-words text-3xl font-black tracking-[-0.05em] [overflow-wrap:anywhere]">
-              Current property vs best match.
+              Current property vs comparable.
             </h2>
           </div>
 
@@ -164,7 +160,7 @@ export default function AIHeadToHead({
             </p>
 
             <p className="mt-1 text-3xl font-black text-emerald-100">
-              {similarity}
+              {similarity ?? "Unavailable"}
             </p>
           </div>
         </div>
@@ -187,7 +183,7 @@ export default function AIHeadToHead({
 
             <div className="border-l border-white/10 p-4">
               <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-emerald-200/45">
-                Best Comparable
+                Comparable Property
               </p>
 
               <p className="mt-1 truncate text-sm font-bold text-white/75">
@@ -228,11 +224,8 @@ export default function AIHeadToHead({
             </div>
 
             <p className="mt-3 text-sm leading-7 text-white/52">
-              This comparable ranks highly because its
-              physical profile and location closely match
-              the subject property. Use it as a market
-              reference rather than as a complete substitute
-              for a full valuation or inspection.
+              Compare the available prices, physical details and location.
+              Comparable asking prices are not completed sale prices.
             </p>
           </div>
 
@@ -249,13 +242,13 @@ export default function AIHeadToHead({
               <div
                 className="h-full rounded-full bg-cyan-300 shadow-[0_0_24px_rgba(103,232,249,0.45)]"
                 style={{
-                  width: `${similarity}%`,
+                  width: `${similarity ?? 0}%`,
                 }}
               />
             </div>
 
             <p className="mt-3 text-2xl font-black text-cyan-100">
-              {similarity}%
+              {similarity === null ? "Unavailable" : `${similarity} / 100`}
             </p>
           </div>
         </div>

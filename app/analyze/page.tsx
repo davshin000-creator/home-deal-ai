@@ -12,6 +12,8 @@ import PropertyMap from "@/components/PropertyMap";
 import FloatingAIAssistant from "@/components/assistant/FloatingAIAssistant";
 import RealEstateAnalyzeShell from "@/components/shell/RealEstateAnalyzeShell";
 import { formatRealEstateCurrency } from "@/lib/real-estate/global/formatters";
+import { readPriceEvidence, priceUSD } from "@/lib/real-estate/price-evidence-display";
+import { comparablePriceLabel, rankedComparables } from "@/lib/real-estate/comparable-display";
 import { parseRealEstateLocation } from "@/lib/real-estate/global/location-parser";
 import {
   getRealEstateCountryConfig,
@@ -125,17 +127,18 @@ type AnalysisResult = {
 };
 
 function money(
-  value: number | undefined,
+  value: number | null | undefined,
   countryCode: RealEstateCountryCode = "US",
 ) {
-  return formatRealEstateCurrency(
-    Number(value || 0),
-    countryCode,
-  );
+  return typeof value === "number" && Number.isFinite(value)
+    ? formatRealEstateCurrency(value, countryCode)
+    : "Not available";
 }
 
-function percent(value: number | undefined) {
-  return `${Number(value || 0).toFixed(2)}%`;
+function percent(value: number | null | undefined) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? `${value.toFixed(2)}%`
+    : "Not available";
 }
 
 function parsePropertyLocation(
@@ -184,7 +187,7 @@ export default function AnalyzePage() {
   const [countryCode, setCountryCode] =
     useState<RealEstateCountryCode>("US");
   const moneyForCountry = (
-    value: number | undefined,
+    value: number | null | undefined,
   ) => money(value, countryCode);
 
   const parsePropertyLocationForCountry = (
@@ -200,6 +203,7 @@ export default function AnalyzePage() {
   const [isPro, setIsPro] = useState(false);
   const [isAllAccess, setIsAllAccess] = useState(false);
   const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [, refreshPriceEvidence] = useState(0);
   const [loading, setLoading] = useState(false);
   const [analysisSeconds, setAnalysisSeconds] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -657,6 +661,19 @@ risks: [],
   );
 
   const grade = getGrade(overallScore);
+  const priceEvidence = readPriceEvidence(result);
+  const priceExpiry = (result as {
+    price_evidence?: {current_listing?: {fresh_until?: unknown}}
+  } | null)?.price_evidence?.current_listing?.fresh_until;
+
+  useEffect(() => {
+    if (!priceEvidence.listing?.fresh || typeof priceExpiry !== "string") return;
+    const timer = setTimeout(
+      () => refreshPriceEvidence(value => value + 1),
+      Math.max(1, Date.parse(priceExpiry) - Date.now() + 1),
+    );
+    return () => clearTimeout(timer);
+  }, [priceEvidence.listing?.fresh, priceExpiry]);
 
   const resultAction =
   result?.home_report?.recommendation_label ||
@@ -679,9 +696,11 @@ const heroTitle = result
 const heroDescription = loading
   ? "Analyzing the selected property. Results will appear here when ready."
   : result
-  ? `${resultAction} - ${overallScore}/100 investment score - estimated fair value ${moneyForCountry(
-      result.fair_value,
-    )}.`
+  ? `${resultAction} - ${overallScore}/100 investment score - ${priceEvidence.market === null
+      ? "market value unavailable"
+      : "estimated market value " + (priceEvidence.usesUSD
+          ? priceUSD(priceEvidence.market)
+          : moneyForCountry(priceEvidence.market))}.`
   : "Review property valuation, rental potential, and investment risk in one place.";
 
 const resultLocation = result
@@ -950,8 +969,8 @@ const resultLocation = result
 
             <section className="mt-6">
               <PriceValueComparison
-                listingPrice={result.listing_price}
-                fairValue={result.fair_value}
+                result={result}
+                formatPrice={moneyForCountry}
               />
             </section>
 
@@ -968,17 +987,22 @@ const resultLocation = result
                 <section className="mt-8">
                   <ComparableProperties
                     comparables={result.comparables}
+                    priceLabel={comparablePriceLabel(result)}
                   />
                 </section>
 
                 <section className="mt-6">
                   <AIHeadToHead
+                    priceLabel={priceEvidence.listing
+                      ? priceEvidence.listing.fresh ? "Observed asking price" : "Last observed asking price"
+                      : "Analysis input price"}
+                    comparablePriceLabel={comparablePriceLabel(result)}
                     current={{
                       address: result.address,
                       listingPrice:
-                        result.listing_price,
+                        priceEvidence.listing?.amount ?? priceEvidence.input,
                       fairValue:
-                        result.fair_value,
+                        priceEvidence.market,
                       bedrooms:
                         result.bedrooms,
                       bathrooms:
@@ -989,7 +1013,7 @@ const resultLocation = result
                         result.year_built,
                     }}
                     bestComparable={
-                      result.comparables[0]
+                      rankedComparables(result.comparables)[0]
                     }
                   />
                 </section>

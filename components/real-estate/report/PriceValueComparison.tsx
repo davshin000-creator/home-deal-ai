@@ -1,70 +1,36 @@
+import { readPriceEvidence, priceUSD } from "@/lib/real-estate/price-evidence-display";
+
 type PriceValueComparisonProps = {
-  listingPrice?: number | null;
-  fairValue?: number | null;
+  result: unknown;
+  formatPrice: (value: number) => string;
   className?: string;
 };
 
-function money(value?: number | null) {
-  if (
-    value === null ||
-    value === undefined ||
-    !Number.isFinite(value)
-  ) {
-    return "—";
-  }
-
-  return `$${Math.round(value).toLocaleString("en-US")}`;
-}
-
-function percent(value: number) {
-  return `${value.toFixed(1)}%`;
+function percent(value: number | null) {
+  return value === null ? "Not available" : `${value.toFixed(1)}%`;
 }
 
 export default function PriceValueComparison({
-  listingPrice,
-  fairValue,
+  result,
+  formatPrice,
   className = "",
 }: PriceValueComparisonProps) {
-  const listing = Math.max(
-    0,
-    Number(listingPrice ?? 0),
-  );
-
-  const fair = Math.max(
-    0,
-    Number(fairValue ?? 0),
-  );
-
-  const maximumValue = Math.max(
-    listing,
-    fair,
-    1,
-  );
-
-  const listingWidth = Math.max(
-    4,
-    Math.min(
-      100,
-      (listing / maximumValue) * 100,
-    ),
-  );
-
-  const fairWidth = Math.max(
-    4,
-    Math.min(
-      100,
-      (fair / maximumValue) * 100,
-    ),
-  );
-
-  const valueGap = fair - listing;
-
-  const gapPercent =
-    listing > 0
-      ? (valueGap / listing) * 100
-      : 0;
-
-  const isUndervalued = valueGap >= 0;
+  const p = readPriceEvidence(result);
+  const listing = p.listing?.amount ?? p.input;
+  const fair = p.market;
+  const priceLabel = p.listing
+    ? p.listing.fresh ? "Observed asking price" : "Last observed asking price"
+    : "Analysis input price";
+  const money = (value: number | null) => value === null
+    ? "Not available" : p.usesUSD ? priceUSD(value) : formatPrice(value);
+  const maximumValue = Math.max(listing ?? 0, fair ?? 0, 1);
+  const listingWidth = listing !== null && fair !== null ? 100 * (listing / maximumValue) : null;
+  const fairWidth = listing !== null && fair !== null ? 100 * (fair / maximumValue) : null;
+  const valueGap = listing !== null && fair !== null ? fair - listing : null;
+  const gapPercent = valueGap !== null && listing !== null ? 100 * valueGap / listing : null;
+  const positive = valueGap !== null && valueGap > 0;
+  const neutral = valueGap === null || valueGap === 0;
+  const gapColor = neutral ? "text-white/75" : positive ? "text-emerald-200" : "text-amber-100";
 
   return (
     <article
@@ -89,18 +55,18 @@ export default function PriceValueComparison({
             </p>
 
             <h3 className="mt-3 break-words text-3xl font-black tracking-[-0.05em] [overflow-wrap:anywhere]">
-              Listed price vs estimated fair value.
+              {priceLabel} vs estimated market value.
             </h3>
 
             <p className="mt-3 max-w-2xl text-sm leading-6 text-white/38">
-              A direct comparison between the current listing and Nestrova&apos;s estimated fair value.
+              The difference is the estimate minus the {priceLabel.toLowerCase()}. The percentage uses that price as its baseline.
             </p>
           </div>
 
           <div
             className={[
               "shrink-0 rounded-[18px] border px-4 py-3 text-right",
-              isUndervalued
+              neutral ? "border-white/10 bg-white/5" : positive
                 ? "border-emerald-300/20 bg-emerald-300/10"
                 : "border-amber-300/20 bg-amber-300/10",
             ].join(" ")}
@@ -112,17 +78,15 @@ export default function PriceValueComparison({
             <p
               className={[
                 "mt-1 text-2xl font-black tracking-[-0.04em]",
-                isUndervalued
-                  ? "text-emerald-200"
-                  : "text-amber-100",
+                gapColor,
               ].join(" ")}
             >
-              {valueGap >= 0 ? "+" : ""}
+              {positive ? "+" : ""}
               {money(valueGap)}
             </p>
 
             <p className="mt-1 text-xs font-semibold text-white/38">
-              {gapPercent >= 0 ? "+" : ""}
+              {gapPercent !== null && gapPercent > 0 ? "+" : ""}
               {percent(gapPercent)}
             </p>
           </div>
@@ -133,7 +97,7 @@ export default function PriceValueComparison({
             <div className="flex min-w-0 items-end justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/30">
-                  Listed Price
+                  {priceLabel}
                 </p>
 
                 <p className="mt-2 truncate text-2xl font-black text-white">
@@ -141,26 +105,28 @@ export default function PriceValueComparison({
                 </p>
               </div>
 
-              <span className="shrink-0 text-xs font-semibold text-white/28">
-                Current ask
+              <span className="max-w-[50%] text-right text-xs font-semibold text-white/40">
+                {p.listing
+                  ? "RentCast - last seen " + p.listing.lastSeen + (p.listing.fresh ? "" : " - refresh required")
+                  : "Active listing price not independently verified."}
               </span>
             </div>
 
-            <div className="mt-3 h-4 overflow-hidden rounded-full bg-white/[0.07]">
+            {listingWidth !== null && <div className="mt-3 h-4 overflow-hidden rounded-full bg-white/[0.07]">
               <div
                 className="h-full rounded-full bg-white/55 transition-[width] duration-1000 ease-out"
                 style={{
                   width: `${listingWidth}%`,
                 }}
               />
-            </div>
+            </div>}
           </div>
 
           <div>
             <div className="flex min-w-0 items-end justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-200/55">
-                  Estimated Fair Value
+                  Estimated market value
                 </p>
 
                 <p className="mt-2 truncate text-2xl font-black text-cyan-100">
@@ -168,19 +134,19 @@ export default function PriceValueComparison({
                 </p>
               </div>
 
-              <span className="shrink-0 text-xs font-semibold text-cyan-200/40">
-                Nestrova estimate
+              <span className="max-w-[50%] text-right text-xs font-semibold text-cyan-200/60">
+                {p.marketSource}. Not a recorded sale price.
               </span>
             </div>
 
-            <div className="mt-3 h-4 overflow-hidden rounded-full bg-white/[0.07]">
+            {fairWidth !== null && <div className="mt-3 h-4 overflow-hidden rounded-full bg-white/[0.07]">
               <div
                 className="h-full rounded-full bg-cyan-300 shadow-[0_0_28px_rgba(103,232,249,0.45)] transition-[width] duration-1000 ease-out"
                 style={{
                   width: `${fairWidth}%`,
                 }}
               />
-            </div>
+            </div>}
           </div>
         </div>
 
@@ -193,14 +159,12 @@ export default function PriceValueComparison({
             <p
               className={[
                 "mt-2 text-sm font-bold",
-                isUndervalued
-                  ? "text-emerald-200"
-                  : "text-amber-100",
+                gapColor,
               ].join(" ")}
             >
-              {isUndervalued
-                ? "Below Estimated Fair Value"
-                : "Above Estimated Fair Value"}
+              {valueGap === null ? "Comparison unavailable"
+                : valueGap === 0 ? "Equal to estimated market value"
+                : positive ? "Below estimated market value" : "Above estimated market value"}
             </p>
           </div>
 
@@ -210,7 +174,7 @@ export default function PriceValueComparison({
             </p>
 
             <p className="mt-2 text-sm font-bold text-white/75">
-              {money(Math.abs(valueGap))}
+              {money(valueGap === null ? null : Math.abs(valueGap))}
             </p>
           </div>
 
@@ -220,7 +184,7 @@ export default function PriceValueComparison({
             </p>
 
             <p className="mt-2 text-sm font-bold text-white/75">
-              {percent(Math.abs(gapPercent))}
+              {percent(gapPercent === null ? null : Math.abs(gapPercent))}
             </p>
           </div>
         </div>

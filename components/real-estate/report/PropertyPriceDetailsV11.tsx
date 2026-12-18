@@ -18,28 +18,29 @@ export default function PropertyPriceDetailsV11({
 }) {
   const p=readPriceEvidence(result);
 
-  const display=(v:number|null)=>
+  const display=(v:number|null,usesUSD:boolean)=>
     v===null ? "Not available" :
-    p.usesUSD ? priceUSD(v) : formatPrice(v);
+    usesUSD ? priceUSD(v) : formatPrice(v);
 
   return (
     <>
       <PriceCheck row={result}>
+      {current=><>
       <div className={tile}>
         <dt className="text-xs text-slate-400">
-          {p.listing
-            ? p.listing.fresh
+          {current.listing
+            ? current.listing.fresh
               ? "Observed asking price"
               : "Last observed asking price"
             : "Analysis input price"}
         </dt>
         <dd className="mt-2 break-words text-lg font-semibold text-white">
-          {display(p.listing?.amount ?? p.input)}
+          {display(current.listing?.amount ?? current.input,current.usesUSD)}
         </dd>
         <dd className="mt-2 text-xs leading-5 text-slate-400">
-          {p.listing
-            ? "RentCast - last seen " + p.listing.lastSeen +
-              (p.listing.fresh ? "" : " - refresh required")
+          {current.listing
+            ? "RentCast - last seen " + current.listing.lastSeen +
+              (current.listing.fresh ? "" : " - refresh required")
             : "Active listing price not independently verified."}
         </dd>
       </div>
@@ -49,18 +50,18 @@ export default function PropertyPriceDetailsV11({
           Estimated market value
         </dt>
         <dd className="mt-2 break-words text-lg font-semibold text-white">
-          {display(p.market)}
+          {display(current.market,current.usesUSD)}
         </dd>
-        {p.range && (
+        {current.range && (
           <dd className="mt-2 text-xs text-slate-300">
-            {priceUSD(p.range[0])} - {priceUSD(p.range[1])}
+            {priceUSD(current.range[0])} - {priceUSD(current.range[1])}
           </dd>
         )}
         <dd className="mt-2 text-xs leading-5 text-slate-400">
-          {p.marketSource}. Not a recorded sale price.
+          {current.marketSource}. Not a recorded sale price.
         </dd>
       </div>
-
+      </>}
       </PriceCheck>
       <div className={tile}>
         <dt className="text-xs text-slate-400">Last recorded sale</dt>

@@ -7,9 +7,44 @@ type Saved = {
   range: [number,number];
   market: number;
   saved: string;
-  request: string;
   peers?: ReturnType<typeof compareAsks>;
 };
+
+type LookupState = {
+  request:string;
+  status:"loading"|"empty"|"error";
+} | {
+  request:string;
+  status:"ready";
+  value:Saved;
+};
+
+function readSaved(value:unknown):Saved|null {
+  if (!value || typeof value!=="object") return null;
+  const d=value as Partial<Saved>;
+  const valid=(x:unknown):x is number=>
+    typeof x==="number" && Number.isFinite(x) && x>=0.01 && x<=1e12;
+  if (!Array.isArray(d.range) || d.range.length!==2 ||
+      !d.range.every(valid) || !valid(d.market) ||
+      !(d.range[0]<d.range[1] && d.range[0]<=d.market && d.market<=d.range[1]) ||
+      typeof d.saved!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(d.saved)) return null;
+  const date=Date.parse(d.saved+"T00:00:00Z");
+  const today=Date.parse(new Date().toISOString().slice(0,10)+"T00:00:00Z");
+  if (!Number.isFinite(date) || new Date(date).toISOString().slice(0,10)!==d.saved ||
+      date>today || date<today-7*86400000) return null;
+
+  let peers=d.peers ?? null;
+  if (peers) {
+    const s=peers.stats;
+    if (!Number.isSafeInteger(peers.n) || peers.n<0 ||
+        (s===null ? peers.n>=3 : !s || peers.n<3 ||
+          !valid(s.own) || !valid(s.median) ||
+          !Number.isSafeInteger(s.rank) || s.rank<1 || s.rank>peers.n+1 ||
+          !Number.isSafeInteger(s.active) || s.active<0 || s.active>peers.n ||
+          typeof s.tied!=="boolean")) peers=null;
+  }
+  return {range:[d.range[0],d.range[1]],market:d.market,saved:d.saved,peers};
+}
 
 const usd = new Intl.NumberFormat("en-US",{
   style:"currency",
@@ -23,9 +58,10 @@ export default function PriceCheck({
 }:{
   row:unknown;
   address?:string;
-  children?:ReactNode;
+  children?:ReactNode|((evidence:ReturnType<typeof readPriceEvidence>)=>ReactNode);
 }) {
-  const [saved,setSaved] = useState<Saved|null>(null);
+  const [lookupState,setLookupState] = useState<LookupState|null>(null);
+  const [retry,setRetry] = useState(0);
   const [,tick] = useState(0);
 
   const p = readPriceEvidence(row);
@@ -55,6 +91,7 @@ export default function PriceCheck({
     if (!request) return;
 
     const ctl = new AbortController();
+    setLookupState({request,status:"loading"});
 
     const id = setTimeout(async()=>{
       try {
@@ -66,30 +103,57 @@ export default function PriceCheck({
           body:request
         });
 
-        const data = r.ok ? await r.json() : null;
-
-        if (!ctl.signal.aborted &&
-            typeof data?.saved==="string")
-          setSaved({...data,request});
-
-      } catch {}
+        if (!r.ok) throw Error("SAVED_ESTIMATE_UNAVAILABLE");
+        const data:unknown = await r.json();
+        if (ctl.signal.aborted) return;
+        if (data===null) {
+          setLookupState({request,status:"empty"});
+          return;
+        }
+        const value=readSaved(data);
+        if (!value) throw Error("SAVED_ESTIMATE_UNAVAILABLE");
+        setLookupState({request,status:"ready",value});
+      } catch {
+        if (!ctl.signal.aborted) setLookupState({request,status:"error"});
+      }
     },350);
 
     return ()=>{
       clearTimeout(id);
       ctl.abort();
     };
-  },[request]);
+  },[request,retry]);
 
-  const evidence = p.range ? p : request && saved?.request===request ? saved : null;
+  const current=lookupState?.request===request ? lookupState : null;
+  const saved=current?.status==="ready" ? current.value : null;
+  const evidence = p.range ? p : saved;
   const price = p.input;
+  const fallback=typeof children==="function" ? children(p) : children;
+  const unavailable=fallback ?? (request ? (
+    <div className="col-span-full rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
+      <dt className="font-semibold text-white">Price check</dt>
+      <dd role="status" className="mt-2 text-xs leading-5 text-slate-400">
+        {current?.status==="empty" ? "No recent saved estimate for this property." :
+          current?.status==="error" ? "Saved estimate could not be loaded." :
+          "Checking saved price estimate..."}
+      </dd>
+      {current?.status==="error" && (
+        <dd className="mt-2">
+          <button type="button" onClick={()=>setRetry(n=>n+1)}
+            className="text-xs font-semibold text-[#98eadc] underline underline-offset-4">
+            Try again
+          </button>
+        </dd>
+      )}
+    </div>
+  ) : null);
 
   if (!price ||
       !evidence?.market ||
       !Array.isArray(evidence.range) ||
       (address !== undefined && !ask) ||
       (p.listing && !ask))
-    return children ?? null;
+    return unavailable;
 
   const [lo,hi] = evidence.range;
   const market = evidence.market;
@@ -98,7 +162,7 @@ export default function PriceCheck({
         x=>Number.isFinite(x) && x>=0.01 && x<=1e12
       ) ||
       !(lo<hi && lo<=market && market<=hi))
-    return children ?? null;
+    return unavailable;
 
   const peers=p.range ? compareAsks(row,price) : saved?.peers;
   const s=peers?.stats;
