@@ -214,7 +214,8 @@ export default function AnalyzePage() {
   const [guestSubmitting, setGuestSubmitting] = useState(false);
   const [guestRequiresSignup, setGuestRequiresSignup] = useState(false);
   const autoRunStartedRef = useRef(false);
-  const savedReportRequestedRef = useRef(false);
+  const analysisStartedRef = useRef(false);
+  const savedReportRequestRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -356,8 +357,11 @@ const usageResponse = await fetch(
   // NESTROVA_V9F7A_SAVED
   // Viewing a saved report is a read-only operation.
   useEffect(() => {
+    const loadingMessage = "Loading previously saved analysis...";
+    setMessage(current => current === loadingMessage ? "" : current);
+
     if (
-      savedReportRequestedRef.current ||
+      analysisStartedRef.current ||
       !isLoaded ||
       !isSignedIn ||
       !address.trim()
@@ -378,14 +382,17 @@ const usageResponse = await fetch(
       return;
     }
 
-    savedReportRequestedRef.current = true;
-    setMessage("Loading previously saved analysis...");
+    const requestedAddress = address.trim();
+    const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
+    const controller = new AbortController();
+    savedReportRequestRef.current = controller;
+    setMessage(loadingMessage);
 
     void (async () => {
       try {
         const response = await fetch(
-          `/api/analyze/saved?address=${encodeURIComponent(address.trim())}`,
-          { method: "GET", cache: "no-store", credentials: "same-origin" }
+          `/api/analyze/saved?address=${encodeURIComponent(requestedAddress)}`,
+          { method: "GET", cache: "no-store", credentials: "same-origin", signal: controller.signal }
         );
 
         const payload = (await response.json().catch(() => null)) as {
@@ -393,10 +400,13 @@ const usageResponse = await fetch(
           error?: string;
         } | null;
 
+        if (controller.signal.aborted || savedReportRequestRef.current !== controller) return;
+
         if (
           response.ok &&
           payload?.analysis &&
-          typeof payload.analysis.address === "string"
+          typeof payload.analysis.address === "string" &&
+          normalize(payload.analysis.address) === normalize(requestedAddress)
         ) {
           setResult(payload.analysis);
           setIsGuestResult(false);
@@ -410,13 +420,22 @@ const usageResponse = await fetch(
           );
         }
       } catch {
+        if (controller.signal.aborted || savedReportRequestRef.current !== controller) return;
         setMessage(
           "Saved report could not be loaded. You can run a new analysis manually."
         );
       }
     })();
-  }, [isLoaded, isSignedIn, address]);
+
+    return () => {
+      controller.abort();
+      if (savedReportRequestRef.current === controller) savedReportRequestRef.current = null;
+    };
+  }, [isLoaded, isSignedIn, user?.id, address]);
   async function analyzeProperty() {
+  analysisStartedRef.current = true;
+  savedReportRequestRef.current?.abort();
+  savedReportRequestRef.current = null;
   setAnalysisSeconds(null);
   setMessage("");
   setResult(null);
@@ -942,7 +961,7 @@ const resultLocation = result
                 Property Location
               </h3>
 
-              <PropertyMap address={address} />
+              <PropertyMap address={result.address} />
             </section>
             {result.comparables?.length ? (
               <>

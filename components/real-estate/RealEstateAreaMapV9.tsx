@@ -89,40 +89,58 @@ export default function RealEstateAreaMapV9({
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
   const selectedRef = useRef(selectedAddress);
-  const syncRef = useRef<((pan?: boolean) => void) | null>(null);
+  const pendingFocusRef = useRef<string | null>(null);
+  const syncRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    if (selectedRef.current !== selectedAddress) {
+      pendingFocusRef.current = selectedAddress ?? null;
+    }
     selectedRef.current = selectedAddress;
-    syncRef.current?.(true);
+    syncRef.current?.();
   }, [selectedAddress]);
 
   const target = selectedAddress || location;
   const mapTarget = viewport ? "" : listings ? location : target;
   const legacySelected = listings ? null : selectedAddress;
 
-  const markerRows = useMemo(() => (listings ?? []).flatMap((row) => {
-    const p = readPriceEvidence(row).listing;
-    const lat = row.latitude, lng = row.longitude;
+  const { markerRows, missingLocations, missingPrices } = useMemo(() => {
+    let missingLocations = 0, missingPrices = 0;
+    const markerRows = (listings ?? []).flatMap((row) => {
+      const p = readPriceEvidence(row).listing;
+      const lat = row.latitude, lng = row.longitude;
 
-    if (!p || typeof lat !== "number" || typeof lng !== "number" ||
-        !Number.isFinite(lat) || !Number.isFinite(lng) ||
-        Math.abs(lat)>90 || Math.abs(lng)>180 ||
-        (lat===0 && lng===0)) return [];
+      if (typeof lat !== "number" || typeof lng !== "number" ||
+          !Number.isFinite(lat) || !Number.isFinite(lng) ||
+          Math.abs(lat)>90 || Math.abs(lng)>180 ||
+          (lat===0 && lng===0)) {
+        missingLocations++;
+        return [];
+      }
+      if (!p) {
+        missingPrices++;
+        return [];
+      }
 
-    const price = new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-      notation: "compact",
-      maximumFractionDigits: 1
-    }).format(p.amount);
+      const price = new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+        notation: "compact",
+        maximumFractionDigits: 1
+      }).format(p.amount);
 
-    return [{
-      address: row.address,
-      position: { lat, lng },
-      label: p.fresh ? price : `Last ${price}`,
-      title: `${row.address} - ${listingPriceText(row)}`
-    }];
-  }), [listings]);
+      return [{
+        address: row.address,
+        position: { lat, lng },
+        label: p.fresh ? price : `Last ${price}`,
+        title: `${row.address} - ${listingPriceText(row)}`
+      }];
+    });
+    return { markerRows, missingLocations, missingPrices };
+  }, [listings]);
+
+  const selectedUnmapped = Boolean(listings && selectedAddress &&
+    !markerRows.some(row => row.address === selectedAddress));
 
   const externalTarget = viewport && !selectedAddress
     ? `${(viewport.south+viewport.north)/2},${(viewport.west+viewport.east)/2}`
@@ -230,7 +248,7 @@ export default function RealEstateAreaMapV9({
 
         let lastZoom: number | undefined;
 
-        function syncSelection(pan = false) {
+        function syncSelection() {
           for (const entry of displayed) {
             const active = entry.items.some(
               (item) => item.address === selectedRef.current
@@ -262,9 +280,12 @@ export default function RealEstateAreaMapV9({
             entry.marker.setZIndex(active ? 10000 : 1);
 
             const pos = entry.marker.getPosition();
+            const view = map.getBounds();
 
-            if (pan && active && pos && map.getBounds() && !map.getBounds()!.contains(pos)) {
-              map.panTo(pos);
+            if (active && pendingFocusRef.current === selectedRef.current && pos && view) {
+              // Consume only after the new map can locate the selected marker.
+              pendingFocusRef.current = null;
+              if (!view.contains(pos)) map.panTo(pos);
             }
           }
         }
@@ -277,9 +298,13 @@ export default function RealEstateAreaMapV9({
 
           if (
             cancelled || !markerRows.length ||
-            !projection || zoom === undefined ||
-            lastZoom === zoom
+            !projection || zoom === undefined
           ) return;
+
+          if (lastZoom === zoom) {
+            syncSelection();
+            return;
+          }
 
           const scale = 2 ** zoom;
 
@@ -379,6 +404,7 @@ export default function RealEstateAreaMapV9({
 
         listener = map.addListener("tilesloaded", () => {
           if (cancelled) return;
+          paint();
           if (timeoutId !== undefined) {
             window.clearTimeout(timeoutId);
           }
@@ -491,9 +517,12 @@ export default function RealEstateAreaMapV9({
         )}
       </div>
 
-      <p className="px-5 py-3 text-[11px] leading-5 text-slate-400">
-        {listings ? `${markerRows.length} listing locations. Nearby homes are grouped; click to zoom. Limited search results, not all homes in view.` : "Geographic context. Map locations do not establish verified listings."}
-      </p>
+      <div className="px-5 py-3 text-[11px] leading-5 text-slate-400">
+        <p>{listings ? `${markerRows.length} of ${listings.length} matching listings ${status === "ready" ? "mapped" : "available to map"}. Nearby homes are grouped; click to zoom. Limited search results, not all homes in view.` : "Geographic context. Map locations do not establish verified listings."}</p>
+        {missingLocations > 0 && <p>{missingLocations} without usable locations.</p>}
+        {missingPrices > 0 && <p>{missingPrices} with locations but without verified asking prices.</p>}
+        {selectedUnmapped && <p role="status" className="text-amber-200">Selected property is not shown on this map.</p>}
+      </div>
     </section>
   );
 }
