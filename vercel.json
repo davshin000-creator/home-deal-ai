@@ -13,5 +13,6 @@
       "path": "/api/internal/sale-refresh",
       "schedule": "30 8 * * *"
     }
-  ]
+  ],
+  "fluid": true
 }
