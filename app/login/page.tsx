@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import NestrovaMark from "@/components/brand/NestrovaDiagonalMark";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { safeReturnTo } from "@/lib/auth/return-to";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -14,23 +15,49 @@ export default function LoginPage() {
   const [codeSent, setCodeSent] = useState(false);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const busyRef = useRef(false);
 
-  async function loginWithGoogle() {
+  const returnTo = () => safeReturnTo(new URLSearchParams(window.location.search).get("next"));
+  const callbackUrl = () => {
+    const url = new URL("/auth/callback", window.location.origin);
+    url.searchParams.set("next", returnTo());
+    return url.toString();
+  };
+
+  useEffect(() => {
+    const error = new URLSearchParams(window.location.search).get("error");
+    if (error) setMessage(error === "auth_configuration_error"
+      ? "Sign-in is temporarily unavailable. Please try again later."
+      : "Sign-in could not be completed. Please try again.");
+  }, []);
+
+  function beginSignIn() {
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setLoading(true);
     setMessage("");
+    return true;
+  }
 
-    const supabase = createSupabaseBrowserClient();
+  function finishSignIn() {
+    busyRef.current = false;
+    setLoading(false);
+  }
 
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback?next=/real-estate`,
-      },
-    });
-
-    if (error) {
-      setMessage(error.message);
-      setLoading(false);
+  async function loginWithGoogle() {
+    if (!beginSignIn()) return;
+    try {
+      const { error } = await createSupabaseBrowserClient().auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: callbackUrl() },
+      });
+      if (error) {
+        setMessage(error.message);
+        finishSignIn();
+      }
+    } catch {
+      setMessage("Could not connect to sign-in. Please try again.");
+      finishSignIn();
     }
   }
 
@@ -42,27 +69,24 @@ export default function LoginPage() {
       return;
     }
 
-    setLoading(true);
-    setMessage("");
-
-    const supabase = createSupabaseBrowserClient();
-
-    const { error } = await supabase.auth.signInWithOtp({
-      email: normalizedEmail,
-    });
-
-    if (error) {
-      setMessage(error.message);
-      setLoading(false);
-      return;
+    if (!beginSignIn()) return;
+    try {
+      const { error } = await createSupabaseBrowserClient().auth.signInWithOtp({
+        email: normalizedEmail,
+        options: { emailRedirectTo: callbackUrl() },
+      });
+      if (error) {
+        setMessage(error.message);
+        return;
+      }
+      setEmail(normalizedEmail);
+      setCodeSent(true);
+      setOtp("");
+    } catch {
+      setMessage("Could not send the sign-in code. Please try again.");
+    } finally {
+      finishSignIn();
     }
-
-    setEmail(normalizedEmail);
-    setCodeSent(true);
-    setOtp("");
-    setMessage("");
-
-    setLoading(false);
   }
 
   async function verifyEmailCode() {
@@ -73,25 +97,24 @@ export default function LoginPage() {
       return;
     }
 
-    setLoading(true);
-    setMessage("");
-
-    const supabase = createSupabaseBrowserClient();
-
-    const { error } = await supabase.auth.verifyOtp({
-      email,
-      token: normalizedCode,
-      type: "email",
-    });
-
-    if (error) {
-      setMessage(error.message);
-      setLoading(false);
-      return;
+    if (!beginSignIn()) return;
+    try {
+      const { error } = await createSupabaseBrowserClient().auth.verifyOtp({
+        email,
+        token: normalizedCode,
+        type: "email",
+      });
+      if (error) {
+        setMessage(error.message);
+        finishSignIn();
+        return;
+      }
+      router.replace(returnTo());
+      router.refresh();
+    } catch {
+      setMessage("Could not verify the code. Please try again.");
+      finishSignIn();
     }
-
-    router.push("/dashboard");
-    router.refresh();
   }
 
   function changeEmail() {

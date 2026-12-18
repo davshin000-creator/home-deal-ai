@@ -166,27 +166,27 @@ export default function AIHeadToHead({
         </div>
 
         <div className="mt-7 overflow-hidden rounded-[24px] border border-white/10">
-          <div className="grid grid-cols-[minmax(110px,0.8fr)_minmax(0,1fr)_minmax(0,1fr)] border-b border-white/10 bg-black/25">
-            <div className="p-4 text-[10px] font-bold uppercase tracking-[0.15em] text-white/28">
+          <div className="grid grid-cols-1 border-b border-white/10 bg-black/25 sm:grid-cols-[minmax(110px,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="hidden p-4 text-[10px] font-bold uppercase tracking-[0.15em] text-white/28 sm:block">
               Metric
             </div>
 
-            <div className="border-l border-white/10 p-4">
+            <div className="min-w-0 border-white/10 p-4 sm:border-l">
               <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-cyan-200/45">
                 Current Property
               </p>
 
-              <p className="mt-1 truncate text-sm font-bold text-white/75">
+              <p className="mt-1 break-words text-sm font-bold text-white/75 [overflow-wrap:anywhere] sm:truncate">
                 {current.address}
               </p>
             </div>
 
-            <div className="border-l border-white/10 p-4">
+            <div className="min-w-0 border-t border-white/10 p-4 sm:border-l sm:border-t-0">
               <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-emerald-200/45">
                 Comparable Property
               </p>
 
-              <p className="mt-1 truncate text-sm font-bold text-white/75">
+              <p className="mt-1 break-words text-sm font-bold text-white/75 [overflow-wrap:anywhere] sm:truncate">
                 {bestComparable.address ||
                   "Comparable Property"}
               </p>
@@ -196,17 +196,23 @@ export default function AIHeadToHead({
           {rows.map((row) => (
             <div
               key={row.label}
-              className="grid grid-cols-[minmax(110px,0.8fr)_minmax(0,1fr)_minmax(0,1fr)] border-b border-white/[0.07] last:border-b-0"
+              className="grid grid-cols-1 border-b border-white/[0.07] last:border-b-0 sm:grid-cols-[minmax(110px,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]"
             >
-              <div className="p-4 text-xs font-semibold text-white/35">
+              <div className="p-4 pb-2 text-xs font-semibold text-white/35 sm:pb-4">
                 {row.label}
               </div>
 
-              <div className="border-l border-white/[0.07] p-4 text-sm font-bold text-white/72">
+              <div className="min-w-0 break-words border-white/[0.07] px-4 pb-4 text-sm font-bold text-white/72 [overflow-wrap:anywhere] sm:border-l sm:p-4">
+                <span className="mb-1 block text-[10px] font-semibold text-cyan-200/60 sm:hidden">
+                  Current property
+                </span>
                 {row.current}
               </div>
 
-              <div className="border-l border-white/[0.07] p-4 text-sm font-bold text-white/72">
+              <div className="min-w-0 break-words border-white/[0.07] px-4 pb-4 text-sm font-bold text-white/72 [overflow-wrap:anywhere] sm:border-l sm:p-4">
+                <span className="mb-1 block text-[10px] font-semibold text-emerald-200/60 sm:hidden">
+                  Comparable property
+                </span>
                 {row.comparable}
               </div>
             </div>

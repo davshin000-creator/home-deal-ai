@@ -94,18 +94,18 @@ export default function PriceValueComparison({
 
         <div className="mt-8 space-y-6">
           <div>
-            <div className="flex min-w-0 items-end justify-between gap-4">
+            <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/30">
                   {priceLabel}
                 </p>
 
-                <p className="mt-2 truncate text-2xl font-black text-white">
+                <p className="mt-2 break-words text-2xl font-black text-white [overflow-wrap:anywhere]">
                   {money(listing)}
                 </p>
               </div>
 
-              <span className="max-w-[50%] text-right text-xs font-semibold text-white/40">
+              <span className="text-xs font-semibold text-white/40 sm:max-w-[50%] sm:text-right">
                 {p.listing
                   ? "RentCast - last seen " + p.listing.lastSeen + (p.listing.fresh ? "" : " - refresh required")
                   : "Active listing price not independently verified."}
@@ -123,18 +123,18 @@ export default function PriceValueComparison({
           </div>
 
           <div>
-            <div className="flex min-w-0 items-end justify-between gap-4">
+            <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-200/55">
                   Estimated market value
                 </p>
 
-                <p className="mt-2 truncate text-2xl font-black text-cyan-100">
+                <p className="mt-2 break-words text-2xl font-black text-cyan-100 [overflow-wrap:anywhere]">
                   {money(fair)}
                 </p>
               </div>
 
-              <span className="max-w-[50%] text-right text-xs font-semibold text-cyan-200/60">
+              <span className="text-xs font-semibold text-cyan-200/60 sm:max-w-[50%] sm:text-right">
                 {p.marketSource}. Not a recorded sale price.
               </span>
             </div>

@@ -111,7 +111,7 @@ export default function ComparableProperties({
           <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-emerald-300/[0.08] blur-3xl" />
 
           <div className="relative">
-            <div className="flex min-w-0 items-start justify-between gap-4">
+            <div className="flex min-w-0 flex-col items-start justify-between gap-4 sm:flex-row">
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.15em] text-emerald-200">
                   <SparkIcon className="h-3.5 w-3.5" />

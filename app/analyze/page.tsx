@@ -220,6 +220,64 @@ export default function AnalyzePage() {
   const autoRunStartedRef = useRef(false);
   const analysisStartedRef = useRef(false);
   const savedReportRequestRef = useRef<AbortController | null>(null);
+  const analysisRequestRef = useRef<AbortController | null>(null);
+  const actionRequestsRef = useRef(new Set<AbortController>());
+  const accountKey = isLoaded ? user?.id ?? "guest" : null;
+  const accountRef = useRef<string | null>(accountKey);
+  accountRef.current = accountKey;
+  const previousAccountRef = useRef<string | null>(null);
+
+  function cancelAccountRequests() {
+    analysisRequestRef.current?.abort();
+    analysisRequestRef.current = null;
+    savedReportRequestRef.current?.abort();
+    savedReportRequestRef.current = null;
+    actionRequestsRef.current.forEach(controller => controller.abort());
+    actionRequestsRef.current.clear();
+  }
+
+  useEffect(() => () => cancelAccountRequests(), []);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    const previous = previousAccountRef.current;
+    previousAccountRef.current = accountKey;
+    if (previous === null || previous === accountKey) return;
+    cancelAccountRequests();
+    analysisStartedRef.current = false;
+    setResult(null);
+    setLoading(false);
+    setSaving(false);
+    setReportLoading(false);
+    setAnalysisSeconds(null);
+    setMessage("");
+    setIsGuestResult(false);
+    setGuestEmail("");
+    setGuestUnlocked(false);
+    setGuestSubmitting(false);
+    setGuestRequiresSignup(false);
+    setShowUpgradeModal(false);
+  }, [isLoaded, accountKey]);
+
+  function consumeAutoStart() {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("autostart")) return;
+    params.delete("autostart");
+    const query = params.toString();
+    window.history.replaceState(window.history.state, "",
+      window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
+  }
+
+  function accountRequest() {
+    const controller = new AbortController();
+    const owner = accountRef.current;
+    actionRequestsRef.current.add(controller);
+    return {
+      controller,
+      current: () => !controller.signal.aborted && accountRef.current === owner,
+      finish: () => actionRequestsRef.current.delete(controller),
+    };
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -242,6 +300,7 @@ export default function AnalyzePage() {
   useEffect(() => {
     if (
       autoRunStartedRef.current ||
+      analysisStartedRef.current ||
       !isLoaded ||
       !isSignedIn ||
       !address.trim() ||
@@ -285,19 +344,7 @@ export default function AnalyzePage() {
 
     // Remove the flag so a page refresh will not charge another
     // analysis request automatically.
-    params.delete("autostart");
-
-    const query = params.toString();
-    const cleanUrl =
-      window.location.pathname +
-      (query ? `?${query}` : "") +
-      window.location.hash;
-
-    window.history.replaceState(
-      window.history.state,
-      "",
-      cleanUrl
-    );
+    consumeAutoStart();
 
     // Reuse the existing API, subscription and usage-limit handling.
     void analyzeProperty();
@@ -310,36 +357,40 @@ export default function AnalyzePage() {
   ]);
 
   useEffect(() => {
-  async function loadAccountStatus() {
+    const controller = new AbortController();
+    const owner = accountKey;
+    const current = () => !controller.signal.aborted && accountRef.current === owner;
+    setIsPro(false);
+    setIsAllAccess(false);
+    setUsageRemaining(null);
+    if (!isLoaded || !isSignedIn || !user?.id) return;
+
+    async function loadAccountStatus() {
     try {
       const proResponse = await fetch("/api/me/pro-status", {
         cache: "no-store",
+        signal: controller.signal,
       });
 
       const proData = await proResponse.json();
+      if (!current()) return;
+      if (proResponse.ok) {
       setIsPro(Boolean(proData?.is_pro));
       setIsAllAccess(
         proData?.subscription_type === "all_access"
       );
-
-      if (!isSignedIn) {
-        setUsageRemaining(null);
-        return;
       }
-
-      if (!user?.id) {
-  setUsageRemaining(null);
-  return;
-}
 
 const usageResponse = await fetch(
   `/api/usage?feature=analysis&user_id=${encodeURIComponent(user.id)}`,
   {
     cache: "no-store",
+    signal: controller.signal,
   }
 );
 
       const usageData = await usageResponse.json();
+      if (!current()) return;
 
       if (usageResponse.ok) {
         setUsageRemaining(
@@ -349,12 +400,13 @@ const usageResponse = await fetch(
         );
       }
     } catch (error) {
-      console.error("account_status_load_failed", error);
+      if (current()) console.error("account_status_load_failed", error);
     }
   }
 
-  loadAccountStatus();
-}, [isSignedIn, user?.id]);
+    void loadAccountStatus();
+    return () => controller.abort();
+}, [isLoaded, isSignedIn, user?.id, accountKey]);
 
 
 
@@ -387,6 +439,7 @@ const usageResponse = await fetch(
     }
 
     const requestedAddress = address.trim();
+    const owner = accountKey;
     const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
     const controller = new AbortController();
     savedReportRequestRef.current = controller;
@@ -404,7 +457,7 @@ const usageResponse = await fetch(
           error?: string;
         } | null;
 
-        if (controller.signal.aborted || savedReportRequestRef.current !== controller) return;
+        if (controller.signal.aborted || savedReportRequestRef.current !== controller || accountRef.current !== owner) return;
 
         if (
           response.ok &&
@@ -424,7 +477,7 @@ const usageResponse = await fetch(
           );
         }
       } catch {
-        if (controller.signal.aborted || savedReportRequestRef.current !== controller) return;
+        if (controller.signal.aborted || savedReportRequestRef.current !== controller || accountRef.current !== owner) return;
         setMessage(
           "Saved report could not be loaded. You can run a new analysis manually."
         );
@@ -437,7 +490,9 @@ const usageResponse = await fetch(
     };
   }, [isLoaded, isSignedIn, user?.id, address]);
   async function analyzeProperty() {
+  if (!isLoaded || analysisRequestRef.current) return;
   analysisStartedRef.current = true;
+  consumeAutoStart();
   savedReportRequestRef.current?.abort();
   savedReportRequestRef.current = null;
   setAnalysisSeconds(null);
@@ -452,17 +507,23 @@ const usageResponse = await fetch(
     return;
   }
 
-  if (!listingPrice || Number(listingPrice) <= 0) {
+  if (!listingPrice || !Number.isFinite(Number(listingPrice)) || Number(listingPrice) <= 0) {
     setMessage("Listing price must be greater than 0.");
     return;
   }
 
   setLoading(true);
+  const controller = new AbortController();
+  const owner = accountRef.current;
+  analysisRequestRef.current = controller;
+  const current = () => !controller.signal.aborted &&
+    analysisRequestRef.current === controller && accountRef.current === owner;
 
   try {
     const analysisStartedAt = performance.now();
     const response = await fetch("/api/analyze", {
       method: "POST",
+      signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
       },
@@ -478,6 +539,7 @@ const usageResponse = await fetch(
     });
 
     const data = await response.json().catch(() => ({}));
+    if (!current()) return;
     setAnalysisSeconds((performance.now() - analysisStartedAt) / 1000);
 
     if (!response.ok) {
@@ -527,23 +589,29 @@ const usageResponse = await fetch(
       setUsageRemaining(data.usage.remaining);
     }
   } catch {
-    setMessage("Server connection failed.");
+    if (current()) setMessage("Server connection failed.");
   } finally {
-    setLoading(false);
+    if (analysisRequestRef.current === controller) {
+      analysisRequestRef.current = null;
+      setLoading(false);
+    }
   }
 }
 
  async function unlockGuestResult() {
+  if (!isLoaded || guestSubmitting) return;
   if (!guestEmail.trim() || !guestEmail.includes("@")) {
     setMessage("Enter a valid email to unlock the full report.");
     return;
   }
 
   setGuestSubmitting(true);
+  const request = accountRequest();
 
   try {
     await fetch("/api/lead/capture", {
       method: "POST",
+      signal: request.controller.signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         email: guestEmail.trim(),
@@ -552,16 +620,19 @@ const usageResponse = await fetch(
       }),
     });
 
-    setGuestUnlocked(true);
+    if (request.current()) setGuestUnlocked(true);
   } catch (error) {
+    if (!request.current()) return;
     console.error(error);
     setMessage("Could not unlock the report. Try again.");
   } finally {
-    setGuestSubmitting(false);
+    request.finish();
+    if (request.current()) setGuestSubmitting(false);
   }
 }
 
  async function saveToPortfolio() {
+  if (!isLoaded || saving) return;
   setMessage("");
 
   if (!result) return;
@@ -572,10 +643,12 @@ const usageResponse = await fetch(
   }
 
   setSaving(true);
+  const request = accountRequest();
 
   try {
     const response = await fetch("/api/saved-properties", {
       method: "POST",
+      signal: request.controller.signal,
       headers: {
         "Content-Type": "application/json",
       },
@@ -605,6 +678,7 @@ risks: [],
     });
 
     const data = await response.json();
+    if (!request.current()) return;
 
     if (!response.ok) {
       setMessage(data.error || "Could not save this property.");
@@ -613,28 +687,34 @@ risks: [],
 
     setMessage("Property saved successfully.");
   } catch (error) {
+    if (!request.current()) return;
     console.error(error);
     setMessage("Could not connect to the server.");
   } finally {
-    setSaving(false);
+    request.finish();
+    if (request.current()) setSaving(false);
   }
 }
 
   async function generateReport() {
+    if (!isLoaded || reportLoading) return;
     setMessage("");
     if (!result) return;
     if (!isSignedIn || !user?.id) return setMessage("Please sign in to generate an investment report.");
 
     setReportLoading(true);
+    const request = accountRequest();
 
     try {
       const response = await fetch("/api/ask-ai/report", {
         method: "POST",
+        signal: request.controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ user_id: user.id, property: result, investor_type: "Modern investor", is_pro: isPro }),
       });
 
       const data = await response.json();
+      if (!request.current()) return;
 
       if (!response.ok) {
         setMessage(data.error || "Could not generate report.");
@@ -649,10 +729,11 @@ risks: [],
 
       setMessage("Report generated.");
     } catch {
-      setMessage("Report generation failed.");
+      if (request.current()) setMessage("Report generation failed.");
+    } finally {
+      request.finish();
+      if (request.current()) setReportLoading(false);
     }
-
-    setReportLoading(false);
   }
 
   const overallScore = useMemo(
@@ -804,7 +885,7 @@ const resultLocation = result
     <option value="research">Just Researching</option>
   </select>
 </div>
-              <button onClick={analyzeProperty} disabled={loading} className={`rounded-2xl bg-emerald-300 px-5 text-sm font-bold text-black shadow-[0_18px_60px_rgba(110,231,183,0.12)] transition hover:-translate-y-0.5 hover:bg-emerald-200 disabled:cursor-not-allowed disabled:bg-white/[0.07] disabled:text-white/25 disabled:shadow-none disabled:hover:translate-y-0 md:col-span-2 ${result ? "h-12" : "h-14"}`}>
+              <button onClick={analyzeProperty} disabled={loading || !isLoaded} className={`rounded-2xl bg-emerald-300 px-5 text-sm font-bold text-black shadow-[0_18px_60px_rgba(110,231,183,0.12)] transition hover:-translate-y-0.5 hover:bg-emerald-200 disabled:cursor-not-allowed disabled:bg-white/[0.07] disabled:text-white/25 disabled:shadow-none disabled:hover:translate-y-0 md:col-span-2 ${result ? "h-12" : "h-14"}`}>
                 {loading ? "Analyzing..." : "Analyze"}
               </button>
             </div>

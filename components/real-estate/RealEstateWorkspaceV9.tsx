@@ -8,7 +8,7 @@ import { PROPERTY_TYPES, parseListingFilters, describeListingFilters, type Listi
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useUser } from "@/components/auth/ClerkCompat";
+import { SignInButton, useUser } from "@/components/auth/ClerkCompat";
 import RealEstateAreaMapV9, { type SearchBounds } from "@/components/real-estate/RealEstateAreaMapV9";
 import NestrovaRealEstateSEO from "@/components/seo/NestrovaRealEstateSEO";
 
@@ -175,7 +175,11 @@ function propertyAnalysisHref(deal: Deal): string {
 }
 
 export default function RealEstateWorkspaceV9() {
-  const { isSignedIn } = useUser();
+  const { isLoaded, isSignedIn, user } = useUser();
+  const accountKey = isLoaded ? user?.id ?? "guest" : null;
+  const accountRef = useRef<string | null>(accountKey);
+  accountRef.current = accountKey;
+  const previousAccountRef = useRef<string | null>(null);
   const [activeTab, setActiveTab] = useState<"explore" | "guide">("explore");
 
   const [locationQuery, setLocationQuery] = useState("");
@@ -241,6 +245,7 @@ export default function RealEstateWorkspaceV9() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [notice, setNotice] = useState("");
   const requestRef = useRef<AbortController | null>(null);
+  const saveRequestRef = useRef<AbortController | null>(null);
   const queryRef = useRef<BrowseQuery | null>(null);
   const [pageInfo, setPageInfo] = useState<PageInfo | null>(null);
   const [moreLoading, setMoreLoading] = useState(false);
@@ -248,16 +253,40 @@ export default function RealEstateWorkspaceV9() {
   const [searchRevision, setSearchRevision] = useState(0);
 
   useEffect(() => {
-    return () => requestRef.current?.abort();
+    return () => {
+      requestRef.current?.abort();
+      saveRequestRef.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
-    if (!isSignedIn) {
-      setSavedAddresses([]);
-      return;
+    if (!isLoaded) return;
+    const previous = previousAccountRef.current;
+    previousAccountRef.current = accountKey;
+    if (previous !== null && previous !== accountKey) {
+      requestRef.current?.abort();
+      requestRef.current = null;
+      saveRequestRef.current?.abort();
+      saveRequestRef.current = null;
+      queryRef.current = null;
+      setDeals([]);
+      setSelected(null);
+      setPageInfo(null);
+      setMoreLoading(false);
+      setMoreNotice("");
+      setSavingAddress(null);
+      setSaveNotice("");
+      setSearchSeconds(null);
+      setNotice("");
+      setPhase("idle");
     }
+  }, [isLoaded, accountKey]);
 
-    let cancelled = false;
+  useEffect(() => {
+    setSavedAddresses([]);
+    if (!isLoaded || !isSignedIn || !user?.id) return;
+    const controller = new AbortController();
+    const owner = accountKey;
 
     void (async () => {
       try {
@@ -265,6 +294,7 @@ export default function RealEstateWorkspaceV9() {
           method: "GET",
           credentials: "same-origin",
           cache: "no-store",
+          signal: controller.signal,
         });
 
         if (!response.ok) return;
@@ -273,7 +303,7 @@ export default function RealEstateWorkspaceV9() {
           properties?: Array<{ address?: string | null }>;
         };
 
-        if (!cancelled && Array.isArray(payload.properties)) {
+        if (!controller.signal.aborted && accountRef.current === owner && Array.isArray(payload.properties)) {
           setSavedAddresses(
             payload.properties
               .map((property) =>
@@ -290,17 +320,18 @@ export default function RealEstateWorkspaceV9() {
     })();
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [isSignedIn]);
+  }, [isLoaded, isSignedIn, user?.id, accountKey]);
 
   async function saveDeal(deal: Deal) {
-    if (!isSignedIn) {
+    if (!isLoaded) return;
+    if (!isSignedIn || !user?.id) {
       setSaveNotice("Sign in to save this property.");
       return;
     }
 
-    if (savingAddress !== null) return;
+    if (saveRequestRef.current) return;
 
     const key = deal.address.trim().toLowerCase();
 
@@ -311,10 +342,15 @@ export default function RealEstateWorkspaceV9() {
 
     setSavingAddress(deal.address);
     setSaveNotice("");
+    const controller = new AbortController();
+    const owner = accountRef.current;
+    saveRequestRef.current = controller;
+    const current = () => !controller.signal.aborted && accountRef.current === owner;
 
     try {
       const response = await fetch("/api/saved-properties", {
         method: "POST",
+        signal: controller.signal,
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -336,6 +372,7 @@ export default function RealEstateWorkspaceV9() {
       const result = (await response.json().catch(() => null)) as
         | { success?: boolean; error?: string }
         | null;
+      if (!current()) return;
 
       if (!response.ok || result?.success !== true) {
         throw new Error(
@@ -348,19 +385,23 @@ export default function RealEstateWorkspaceV9() {
       );
       setSaveNotice("Property saved. Open Saved to review it.");
     } catch (error) {
+      if (!current()) return;
       setSaveNotice(
         error instanceof Error
           ? error.message
           : "Unable to save this property."
       );
     } finally {
-      setSavingAddress(null);
+      if (saveRequestRef.current === controller) {
+        saveRequestRef.current = null;
+        setSavingAddress(null);
+      }
     }
   }
 
   async function search(event?: FormEvent<HTMLFormElement>, area?: SearchBounds) {
     event?.preventDefault();
-    if (requestRef.current || phase === "loading") return;
+    if (!isLoaded || requestRef.current || phase === "loading") return;
     const startedAt = performance.now();
     setSearchSeconds(null);
 
@@ -427,6 +468,7 @@ export default function RealEstateWorkspaceV9() {
       limit: 25,
     };
     const controller = new AbortController();
+    const owner = accountRef.current;
     requestRef.current = controller;
     setPhase("loading");
 
@@ -441,7 +483,7 @@ export default function RealEstateWorkspaceV9() {
 
       const payload = (await response.json()) as SearchResponse;
 
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || accountRef.current !== owner) return;
 
       if (!response.ok) {
         setNotice(
@@ -467,7 +509,7 @@ export default function RealEstateWorkspaceV9() {
       setSearchSeconds((performance.now() - startedAt) / 1000);
       setPhase("results");
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || accountRef.current !== owner) return;
       setNotice(
         error instanceof Error ? error.message : "Search connection failed."
       );
@@ -481,9 +523,10 @@ export default function RealEstateWorkspaceV9() {
     const query = queryRef.current;
     const offset = pageInfo?.next_offset;
 
-    if (!query || !pageInfo || offset == null || requestRef.current || !isSignedIn) return;
+    if (!query || !pageInfo || offset == null || requestRef.current || !isLoaded || !isSignedIn) return;
 
     const controller = new AbortController();
+    const owner = accountRef.current;
     requestRef.current = controller;
     setMoreLoading(true);
     setMoreNotice("");
@@ -498,7 +541,7 @@ export default function RealEstateWorkspaceV9() {
       });
 
       const payload = await response.json() as SearchResponse;
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || accountRef.current !== owner) return;
 
       if (!response.ok) throw new Error(typeof payload.detail === "string" ? payload.detail : "Unable to load more listings.");
 
@@ -512,7 +555,7 @@ export default function RealEstateWorkspaceV9() {
       setMoreNotice(`${merged.length-deals.length} additional unique listings loaded.`);
 
     } catch (error) {
-      if (!controller.signal.aborted) setMoreNotice(error instanceof Error ? error.message : "Unable to load more listings.");
+      if (!controller.signal.aborted && accountRef.current === owner) setMoreNotice(error instanceof Error ? error.message : "Unable to load more listings.");
     } finally {
       if (requestRef.current === controller) {
         requestRef.current = null;
@@ -544,9 +587,9 @@ export default function RealEstateWorkspaceV9() {
               <Link href="/pricing" className="hover:text-white">
                 Plans
               </Link>
-              <Link href="/login" className="hover:text-white">
+              <SignInButton className="hover:text-white">
                 Sign in
-              </Link>
+              </SignInButton>
             </nav>
           </div>
         )}
@@ -659,10 +702,10 @@ export default function RealEstateWorkspaceV9() {
 
           <button
             type="submit"
-            disabled={phase === "loading" || moreLoading}
+            disabled={!isLoaded || phase === "loading" || moreLoading}
             className="h-12 rounded-xl bg-[#6ed6c6] px-7 text-sm font-semibold text-[#102523] transition hover:bg-[#92e8dc] disabled:cursor-wait disabled:opacity-60"
           >
-            {phase === "loading" ? "Searching..." : "Search"}
+            {!isLoaded ? "Checking account..." : phase === "loading" ? "Searching..." : "Search"}
           </button>
           <details className="col-span-full rounded-xl border border-white/10 bg-[#101a25]">
             <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[#83dfd0]">
@@ -708,7 +751,7 @@ export default function RealEstateWorkspaceV9() {
               <div className="col-span-full flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
-                  disabled={phase === "loading" || moreLoading}
+                  disabled={!isLoaded || phase === "loading" || moreLoading}
                   onClick={() => { setFilterDraft({}); setMaxPrice("0"); }}
                   className="text-xs font-semibold text-slate-300 hover:text-white disabled:opacity-50"
                 >
@@ -717,7 +760,7 @@ export default function RealEstateWorkspaceV9() {
 
                 <button
                   type="submit"
-                  disabled={phase === "loading" || moreLoading}
+                  disabled={!isLoaded || phase === "loading" || moreLoading}
                   className="rounded-xl bg-[#70d6c6] px-5 py-3 text-sm font-semibold text-[#102523] disabled:opacity-50"
                 >
                   Search matching properties
@@ -840,12 +883,11 @@ export default function RealEstateWorkspaceV9() {
                 <p className="mt-3 text-sm leading-7 text-slate-400">
                   Sign in to search properties with your existing plan.
                 </p>
-                <Link
-                  href="/login"
+                <SignInButton
                   className="mt-5 inline-flex rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#101820]"
                 >
                   Sign in
-                </Link>
+                </SignInButton>
               </div>
             )}
 

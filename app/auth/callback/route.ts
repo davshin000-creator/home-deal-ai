@@ -1,16 +1,12 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
+import { safeReturnTo } from "@/lib/auth/return-to";
 
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
 
   const code = requestUrl.searchParams.get("code");
-  const next = requestUrl.searchParams.get("next");
-
-  const safeNext =
-    next && next.startsWith("/") && !next.startsWith("//")
-      ? next
-      : "/dashboard";
+  const safeNext = safeReturnTo(requestUrl.searchParams.get("next"));
 
   // V9E19E: "next start" also runs in production mode.
   // Allow only the explicit local test origins.
@@ -24,16 +20,20 @@ export async function GET(request: Request) {
     ? requestUrl.origin
     : "https://nestrovaai.com";
 
-  let redirectResponse = NextResponse.redirect(
+  const redirectResponse = NextResponse.redirect(
     new URL(safeNext, canonicalOrigin)
   );
 
-  if (!code) {
+  const failed = (error: string) => {
     const loginUrl = new URL("/login", canonicalOrigin);
-    loginUrl.searchParams.set("error", "missing_oauth_code");
+    loginUrl.searchParams.set("error", error);
+    loginUrl.searchParams.set("next", safeNext);
+    const response = NextResponse.redirect(loginUrl);
+    for (const cookie of redirectResponse.cookies.getAll()) response.cookies.set(cookie);
+    return response;
+  };
 
-    return NextResponse.redirect(loginUrl);
-  }
+  if (!code) return failed("missing_oauth_code");
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -44,10 +44,7 @@ export async function GET(request: Request) {
       hasSupabaseAnonKey: Boolean(supabaseAnonKey),
     });
 
-    const loginUrl = new URL("/login", canonicalOrigin);
-    loginUrl.searchParams.set("error", "auth_configuration_error");
-
-    return NextResponse.redirect(loginUrl);
+    return failed("auth_configuration_error");
   }
 
   const supabase = createServerClient(
@@ -74,11 +71,12 @@ export async function GET(request: Request) {
                 };
               }
 
+              const rawValue = cookie.slice(separatorIndex + 1).trim();
+              let value = rawValue;
+              try { value = decodeURIComponent(rawValue); } catch { /* Keep an unrelated malformed cookie from breaking sign-in. */ }
               return {
                 name: cookie.slice(0, separatorIndex).trim(),
-                value: decodeURIComponent(
-                  cookie.slice(separatorIndex + 1).trim()
-                ),
+                value,
               };
             });
         },
@@ -92,48 +90,29 @@ export async function GET(request: Request) {
     }
   );
 
-  const { data, error } =
-    await supabase.auth.exchangeCodeForSession(code);
+  try {
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
 
-  if (error) {
+    if (error) {
     console.error("oauth_callback_exchange_error", {
       name: error.name,
       message: error.message,
       status: error.status,
     });
 
-    const loginUrl = new URL("/login", canonicalOrigin);
-    loginUrl.searchParams.set("error", "oauth_callback_failed");
+      return failed("oauth_callback_failed");
+    }
 
-    return NextResponse.redirect(loginUrl);
-  }
-
-  if (!data.session || !data.user) {
+    if (!data.session || !data.user) {
     console.error("oauth_callback_session_missing", {
       hasSession: Boolean(data.session),
       hasUser: Boolean(data.user),
     });
 
-    const loginUrl = new URL("/login", canonicalOrigin);
-    loginUrl.searchParams.set("error", "session_creation_failed");
-
-    return NextResponse.redirect(loginUrl);
+      return failed("session_creation_failed");
+    }
+    return redirectResponse;
+  } catch {
+    return failed("oauth_callback_failed");
   }
-
-  let redirectTo = safeNext;
-
-  // Onboarding remains available as an optional experience.
-  // Authentication should respect the requested destination
-  // instead of forcing incomplete onboarding users away from it.
-  redirectResponse.headers.set(
-    "Location",
-    new URL(redirectTo, canonicalOrigin).toString()
-  );
-
-  console.log("oauth_callback_success", {
-    userId: data.user.id,
-    redirectTo,
-  });
-
-  return redirectResponse;
 }
