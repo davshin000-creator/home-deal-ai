@@ -1,5 +1,7 @@
 "use client";
 
+import { hasSavedAnalysis, savedAnalysisScore, savedPositiveNumber } from "@/lib/real-estate/saved-analysis-state";
+
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useUser } from "@/components/auth/ClerkCompat";
@@ -57,7 +59,7 @@ function money(
 
 function averageScore(properties: SavedProperty[]) {
   const scores = properties
-    .map((property) => property.brain_score)
+    .map(savedAnalysisScore)
     .filter(
       (score): score is number =>
         typeof score === "number" &&
@@ -65,7 +67,7 @@ function averageScore(properties: SavedProperty[]) {
     );
 
   if (scores.length === 0) {
-    return 0;
+    return Number.NaN;
   }
 
   return Math.round(
@@ -141,13 +143,7 @@ function PropertyVisual({
     property.address?.trim() ||
     "Property Intelligence";
 
-  const score = Math.max(
-    0,
-    Math.min(
-      100,
-      Math.round(property.brain_score ?? 0),
-    ),
-  );
+  const score = savedAnalysisScore(property);
 
   const imageUrl = resolvePropertyImageUrl(
     property.image_url,
@@ -213,7 +209,7 @@ function PropertyVisual({
         </p>
 
         <p className="mt-1 text-lg font-black text-emerald-200">
-          {score || "—"}
+          {score ?? "-"}
         </p>
       </div>
 
@@ -299,17 +295,11 @@ export default function RealEstateDashboardPage() {
   }
 
   const rankedProperties = useMemo(
-    () =>
-      [...properties].sort(
-        (first, second) =>
-          (second.brain_score ?? 0) -
-          (first.brain_score ?? 0),
-      ),
+    () => properties.filter(property => savedAnalysisScore(property) !== null)
+      .sort((first, second) => (savedAnalysisScore(second) ?? 0) - (savedAnalysisScore(first) ?? 0)),
     [properties],
   );
-
-  const bestProperty =
-    rankedProperties[0] ?? null;
+  const bestProperty = rankedProperties[0] ?? null;
 
   const totalValue = properties.reduce(
     (sum, property) =>
@@ -463,7 +453,7 @@ export default function RealEstateDashboardPage() {
                           </p>
 
                           <p className="mt-1 text-4xl font-black text-emerald-200">
-                            {bestProperty.brain_score ?? "—"}
+                            {savedAnalysisScore(bestProperty) ?? "-"}
                           </p>
                         </div>
                       </div>
@@ -476,7 +466,7 @@ export default function RealEstateDashboardPage() {
 
                           <p className="mt-2 text-xl font-bold">
                             {money(
-                              bestProperty.fair_value,
+                              savedPositiveNumber(bestProperty.fair_value),
                               bestProperty.country ?? "US",
                             )}
                           </p>
@@ -489,7 +479,7 @@ export default function RealEstateDashboardPage() {
 
                           <p className="mt-2 text-xl font-bold">
                             {money(
-                              bestProperty.estimated_rent,
+                              savedPositiveNumber(bestProperty.estimated_rent),
                               bestProperty.country ?? "US",
                             )}
                             <span className="ml-1 text-xs font-medium text-white/30">
@@ -528,6 +518,8 @@ export default function RealEstateDashboardPage() {
                     </div>
                   </div>
                 </section>
+              </>
+            ) : null}
 
                 <section className="mt-10">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -550,7 +542,7 @@ export default function RealEstateDashboardPage() {
                   </div>
 
                   <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {rankedProperties
+                    {properties
                       .slice(0, 3)
                       .map((property) => (
                         <Link
@@ -582,7 +574,7 @@ export default function RealEstateDashboardPage() {
                               </p>
 
                               <p className="mt-1 text-2xl font-black text-emerald-200">
-                                {property.brain_score ?? "—"}
+                                {savedAnalysisScore(property) ?? "-"}
                               </p>
                             </div>
                           </div>
@@ -594,10 +586,7 @@ export default function RealEstateDashboardPage() {
                               </p>
 
                               <p className="mt-1 text-sm font-semibold">
-                                {money(
-                                  property.fair_value,
-                                  property.country ?? "US",
-                                )}
+                                {hasSavedAnalysis(property) ? money(savedPositiveNumber(property.fair_value), property.country ?? "US") : "Not analyzed"}
                               </p>
                             </div>
 
@@ -609,8 +598,6 @@ export default function RealEstateDashboardPage() {
                       ))}
                   </div>
                 </section>
-              </>
-            ) : null}
           </>
         )}
 

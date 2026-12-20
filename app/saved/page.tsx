@@ -1,5 +1,7 @@
 "use client";
 
+import { hasSavedAnalysis, savedAnalysisScore, savedPositiveNumber } from "@/lib/real-estate/saved-analysis-state";
+
 import Link from "next/link";
 import UserAwareNestrovaShell from "@/components/shell/UserAwareNestrovaShell";
 import { useEffect, useState } from "react";
@@ -330,10 +332,10 @@ export default function SavedDealsPage() {
 
                       <span
                         className={`w-fit rounded-full border px-3.5 py-2 text-xs font-semibold ${getRecommendationStyle(
-                          property.recommendation,
+                          hasSavedAnalysis(property) ? property.recommendation : null,
                         )}`}
                       >
-                        {property.recommendation || "Review"}
+                        {hasSavedAnalysis(property) ? (property.recommendation || "Review") : "Analysis pending"}
                       </span>
                     </div>
 
@@ -344,7 +346,7 @@ export default function SavedDealsPage() {
                         </p>
 
                         <p className="mt-2 text-xl font-semibold">
-                          {property.brain_score ?? "—"}
+                          {savedAnalysisScore(property) ?? "-"}
                         </p>
                       </div>
 
@@ -354,7 +356,7 @@ export default function SavedDealsPage() {
                         </p>
 
                         <p className="mt-2 text-base font-semibold">
-                          {money(property.listing_price)}
+                          {money(savedPositiveNumber(property.listing_price))}
                         </p>
                       </div>
 
@@ -364,7 +366,7 @@ export default function SavedDealsPage() {
                         </p>
 
                         <p className="mt-2 text-base font-semibold">
-                          {money(property.fair_value)}
+                          {hasSavedAnalysis(property) ? money(savedPositiveNumber(property.fair_value)) : "Not analyzed"}
                         </p>
                       </div>
 
@@ -374,7 +376,7 @@ export default function SavedDealsPage() {
                         </p>
 
                         <p className="mt-2 text-base font-semibold">
-                          {money(property.estimated_rent)}
+                          {hasSavedAnalysis(property) ? money(savedPositiveNumber(property.estimated_rent)) : "Not analyzed"}
                         </p>
                       </div>
                     </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { hasSavedAnalysis, savedAnalysisScore, savedPositiveNumber, summarizeSavedPortfolio } from "@/lib/real-estate/saved-analysis-state";
+
 import { useEffect, useMemo, useState } from "react";
 import { useUser } from "@/components/auth/ClerkCompat";
 import { supabase } from "@/lib/supabase";
@@ -14,6 +16,7 @@ type PortfolioSavedRecord = {
   estimated_rent?: number | null;
   brain_score?: number | null;
   recommendation?: string | null;
+  summary?: string | null;
   created_at?: string | null;
 };
 
@@ -34,6 +37,7 @@ type SavedDeal = {
   estimated_monthly_cash_flow: number;
   created_at: string;
   portfolioSource?: "saved_properties" | "saved_deals";
+  analysisPending?: boolean;
 };
 
 function money(value: number) {
@@ -139,20 +143,10 @@ export default function PortfolioPage() {
             property.address.trim().length > 0
         )
         .map((property) => {
-          const price =
-            typeof property.listing_price === "number"
-              ? property.listing_price
-              : Number.NaN;
-
-          const fairValue =
-            typeof property.fair_value === "number"
-              ? property.fair_value
-              : Number.NaN;
-
-          const rent =
-            typeof property.estimated_rent === "number"
-              ? property.estimated_rent
-              : Number.NaN;
+          const analysisPending = !hasSavedAnalysis(property);
+          const price = savedPositiveNumber(property.listing_price) ?? Number.NaN;
+          const fairValue = analysisPending ? Number.NaN : (savedPositiveNumber(property.fair_value) ?? Number.NaN);
+          const rent = analysisPending ? Number.NaN : (savedPositiveNumber(property.estimated_rent) ?? Number.NaN);
 
           return {
             id: property.id,
@@ -161,11 +155,9 @@ export default function PortfolioPage() {
             listing_price: price,
             fair_value: fairValue,
             estimated_monthly_rent: rent,
-            deal_score:
-              typeof property.brain_score === "number"
-                ? property.brain_score
-                : Number.NaN,
-            status: property.recommendation || "Saved",
+            deal_score: savedAnalysisScore(property) ?? Number.NaN,
+            status: analysisPending ? "Analysis pending" : (property.recommendation || "Saved"),
+            analysisPending,
             discount_percent:
               fairValue > 0 && Number.isFinite(price)
                 ? ((fairValue - price) / fairValue) * 100
@@ -214,11 +206,12 @@ export default function PortfolioPage() {
         unique.set(key, {
           ...deal,
           gross_rent_yield:
+            !deal.analysisPending && !Number.isFinite(deal.gross_rent_yield) &&
             older && Number.isFinite(older.gross_rent_yield)
               ? older.gross_rent_yield
               : deal.gross_rent_yield,
           estimated_monthly_cash_flow:
-            older &&
+            !deal.analysisPending && older &&
             Number.isFinite(older.estimated_monthly_cash_flow)
               ? older.estimated_monthly_cash_flow
               : deal.estimated_monthly_cash_flow,
@@ -282,68 +275,7 @@ export default function PortfolioPage() {
       setMessage("Could not remove this property.");
     }
   }
-  const stats = useMemo(() => {
-    if (deals.length === 0) {
-      return {
-        count: 0,
-        avgScore: 0,
-        avgYield: 0,
-        avgCashFlow: 0,
-        totalListingValue: 0,
-        bestDeal: null as SavedDeal | null,
-      };
-    }
-
-    const avgScore = Math.round(
-      deals.reduce((sum, deal) => sum + Number(deal.deal_score || 0), 0) /
-        deals.length
-    );
-
-    const validYields = deals.filter((deal) =>
-      Number.isFinite(deal.gross_rent_yield)
-    );
-
-    const avgYield = validYields.length
-      ? validYields.reduce(
-          (sum, deal) => sum + deal.gross_rent_yield,
-          0
-        ) / validYields.length
-      : Number.NaN;
-
-    const validCashFlows = deals.filter((deal) =>
-      Number.isFinite(deal.estimated_monthly_cash_flow)
-    );
-
-    const avgCashFlow = validCashFlows.length
-      ? Math.round(
-          validCashFlows.reduce(
-            (sum, deal) =>
-              sum + deal.estimated_monthly_cash_flow,
-            0
-          ) / validCashFlows.length
-        )
-      : Number.NaN;
-
-    const totalListingValue = deals.reduce(
-      (sum, deal) => sum + Number(deal.listing_price || 0),
-      0
-    );
-
-    const bestDeal = deals.reduce((best, current) =>
-      Number(current.deal_score || 0) > Number(best.deal_score || 0)
-        ? current
-        : best
-    );
-
-    return {
-      count: deals.length,
-      avgScore,
-      avgYield,
-      avgCashFlow,
-      totalListingValue,
-      bestDeal,
-    };
-  }, [deals]);
+  const stats = useMemo(() => summarizeSavedPortfolio(deals), [deals]);
 
   return (
     <UserAwareNestrovaShell
@@ -447,7 +379,7 @@ export default function PortfolioPage() {
                 <section className="mt-8 grid gap-4 md:grid-cols-5">
                   {[
                     ["Saved Properties", stats.count],
-                    ["Average Score", `${stats.avgScore}/100`],
+                    ["Average Score", Number.isFinite(stats.avgScore) ? `${stats.avgScore}/100` : "-"],
                     ["Average Yield", Number.isFinite(stats.avgYield) ? `${stats.avgYield.toFixed(1)}%` : "—"],
                     ...(Number.isFinite(stats.avgCashFlow) ? [["Average Cash Flow", `${money(stats.avgCashFlow)}/mo`]] : []),
                     ["Combined listing estimates", money(stats.totalListingValue)],
@@ -521,12 +453,12 @@ export default function PortfolioPage() {
                               <td className="rounded-l-2xl px-4 py-4 font-semibold text-white">{cleanAddress(deal.address)}</td>
                               <td className="px-4 py-4">
                                 <span className="rounded-full bg-white px-3 py-1 text-sm font-bold text-black">
-                                  {getInvestmentGrade(Number(deal.deal_score || 0))}
+                                  {Number.isFinite(deal.deal_score) ? getInvestmentGrade(deal.deal_score) : "-"}
                                 </span>
                               </td>
-                              <td className="px-4 py-4">{deal.deal_score}/100</td>
+                              <td className="px-4 py-4">{Number.isFinite(deal.deal_score) ? `${deal.deal_score}/100` : "-"}</td>
                               <td className="px-4 py-4">{money(deal.listing_price)}</td>
-                              <td className="px-4 py-4">{money(deal.fair_value)}</td>
+                              <td className="px-4 py-4">{deal.analysisPending ? "Not analyzed" : money(deal.fair_value)}</td>
                               <td className="px-4 py-4">{portfolioYield(deal.gross_rent_yield)}</td>
                               <td className="px-4 py-4">{portfolioCashFlow(deal.estimated_monthly_cash_flow)}</td>
                               <td className="px-4 py-4">
@@ -564,5 +496,3 @@ export default function PortfolioPage() {
 </UserAwareNestrovaShell>
   );
 }
-
-
