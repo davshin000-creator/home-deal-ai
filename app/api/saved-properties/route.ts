@@ -47,7 +47,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const property = await request.json();
+  const property = await request.json().catch(() => null);
+  if (!property || typeof property.address !== "string" || !property.address.trim()) {
+    return NextResponse.json({ error: "Property address is required." }, { status: 400 });
+  }
+  const address = property.address.trim();
 
   const requestedCountry = String(
     property.country || "US",
@@ -71,42 +75,74 @@ export async function POST(request: Request) {
 
   const supabase = createSupabaseAdminClient();
 
-  const { error } = await supabase
-    .from("saved_properties")
-    .upsert({
-      user_id: user.id,
+  const payload = {
+    user_id: user.id,
+    address,
+    country,
+    city: property.city,
+    state: property.state,
+    listing_price: property.price,
+    fair_value: property.fairValue,
+    estimated_rent: property.estimatedRent,
+    brain_score: property.brainScore,
+    recommendation: property.recommendation,
+    summary: property.summary,
+    image_url: property.imageUrl ?? null,
+    strengths: property.strengths,
+    risks: property.risks,
+  };
 
-      address: property.address,
-      country,
-      city: property.city,
-      state: property.state,
-
-      listing_price: property.price,
-      fair_value: property.fairValue,
-      estimated_rent: property.estimatedRent,
-
-      brain_score: property.brainScore,
-      recommendation: property.recommendation,
-
-      summary: property.summary,
-image_url: property.imageUrl ?? null,
-
-strengths: property.strengths,
-risks: property.risks,
-    });
-
-  if (error) {
-    console.error(error);
-
+  const success = () => NextResponse.json({ success: true });
+  const conflict = () => NextResponse.json(
+    { error: "Saved property conflict. Please refresh and try again." },
+    { status: 409 },
+  );
+  const failed = (stage: string, code?: string) => {
+    console.error("saved_properties_write", stage, code ?? "UNKNOWN");
     return NextResponse.json(
       { error: "Could not save property." },
-      { status: 500 }
+      { status: 500 },
     );
+  };
+
+  const findExisting = () => supabase
+    .from("saved_properties")
+    .select("id")
+    .eq("user_id", user.id)
+    .eq("country", country)
+    .eq("address", address)
+    .limit(2);
+
+  const updateExisting = async (id: string | number) => {
+    const { data, error } = await supabase
+      .from("saved_properties")
+      .update(payload)
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .eq("country", country)
+      .eq("address", address)
+      .select("id");
+    if (error) return failed("update", error.code);
+    return data?.length === 1 ? success() : conflict();
+  };
+
+  const existing = await findExisting();
+  if (existing.error) return failed("lookup", existing.error.code);
+  const rows = existing.data ?? [];
+  if (rows.length > 1) return conflict();
+  if (rows.length === 1) return updateExisting(rows[0].id);
+
+  const inserted = await supabase.from("saved_properties").insert(payload);
+  if (!inserted.error) return success();
+  if (inserted.error.code !== "23505") {
+    return failed("insert", inserted.error.code);
   }
 
-  return NextResponse.json({
-    success: true,
-  });
+  // Another request may have inserted the same property meanwhile.
+  const raced = await findExisting();
+  if (raced.error) return failed("retry_lookup", raced.error.code);
+  const racedRows = raced.data ?? [];
+  return racedRows.length === 1 ? updateExisting(racedRows[0].id) : conflict();
 }
 
 export async function DELETE(request: Request) {
