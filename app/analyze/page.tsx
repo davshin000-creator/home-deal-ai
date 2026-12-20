@@ -881,11 +881,11 @@ const resultLocation = result
               </div>
               <input className={`min-w-0 w-full rounded-2xl border border-white/10 bg-black/25 px-4 text-sm font-semibold text-white outline-none placeholder:text-white/25 focus:border-white/25 md:min-w-[10rem] ${result ? "h-12" : "h-14"}`} aria-label="Listing price" inputMode="decimal" placeholder="Listing price" value={listingPrice} onChange={(e) => setListingPrice(e.target.value)} />
               <div className="nestrova-v10c-mobile-goal md:hidden">
-  <label className="mb-2 block text-sm font-semibold text-white/70">
+  <label className="mb-2 block text-sm font-semibold text-white/70" htmlFor="nestrova-analysis-goal-mobile">
     What is your goal?
   </label>
 
-  <select
+  <select id="nestrova-analysis-goal-mobile"
     value={analysisGoal}
     onChange={(e) => setAnalysisGoal(e.target.value)}
     className="h-12 w-full rounded-2xl border border-white/10 bg-black/25 px-4 text-white outline-none"
@@ -902,11 +902,11 @@ const resultLocation = result
             </div>
 
 <div className={result ? "mt-4 hidden md:block" : "mt-6 hidden md:block"}>
-  <label className="mb-2 block text-sm font-semibold text-white/70">
+  <label className="mb-2 block text-sm font-semibold text-white/70" htmlFor="nestrova-analysis-goal-desktop">
     What is your goal?
   </label>
 
-  <select
+  <select id="nestrova-analysis-goal-desktop"
     value={analysisGoal}
     onChange={(e) => setAnalysisGoal(e.target.value)}
     className="h-12 w-full rounded-2xl border border-white/10 bg-black/25 px-4 text-white outline-none"

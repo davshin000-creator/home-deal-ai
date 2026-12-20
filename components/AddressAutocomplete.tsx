@@ -106,6 +106,7 @@ export default function AddressAutocomplete({
       onChange={(event) =>
         onChange(event.target.value)
       }
+      aria-label="Property address"
       placeholder="Search any U.S. address..."
       autoComplete="off"
       className="h-14 w-full rounded-2xl border border-white/10 bg-black/25 px-4 text-sm font-semibold text-white outline-none placeholder:text-white/25 focus:border-white/25"

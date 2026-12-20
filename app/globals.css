@@ -1312,3 +1312,37 @@ main.nestrova-analysis-editorial
     width: 100%;
   }
 }
+
+/* NESTROVA_MOBILE_QA_V14 */
+@media (max-width: 767px) {
+  .nestrova-v10c-search input[name="location"] {
+    --nestrova-mobile-qa-version: 14;
+    padding-left: 44px;
+    min-width: 0;
+    font-size: 16px;
+  }
+
+  .nestrova-v10c-search
+    > label:first-of-type
+    > .relative
+    > svg {
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+
+  .nestrova-v10c-search > label:nth-of-type(2):last-of-type {
+    grid-column: 1 / -1;
+  }
+
+  .nestrova-v10c-explore #nestrova-explore-tab,
+  .nestrova-v10c-explore #nestrova-guide-tab {
+    min-height: 44px;
+  }
+
+  .nestrova-v10c-form-grid input,
+  .nestrova-v10c-mobile-goal select {
+    font-size: 16px;
+  }
+}
