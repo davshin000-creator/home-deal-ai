@@ -1346,3 +1346,25 @@ main.nestrova-analysis-editorial
     font-size: 16px;
   }
 }
+
+/* NESTROVA_TYPOGRAPHY_V15 */
+:root {
+  --nestrova-typography-qa-version: 15;
+}
+
+/* Keep intentional wrapping and truncation unchanged. */
+@supports (text-wrap-style: balance) {
+  :where(h1, h2, h3, h4, h5, h6):where(
+    :not([class*="truncate"], [class*="line-clamp"], [class*="whitespace-nowrap"])
+  ) {
+    text-wrap-style: balance;
+  }
+}
+
+@supports (text-wrap-style: pretty) {
+  :where(p):where(
+    :not([class*="truncate"], [class*="line-clamp"], [class*="whitespace-nowrap"])
+  ) {
+    text-wrap-style: pretty;
+  }
+}

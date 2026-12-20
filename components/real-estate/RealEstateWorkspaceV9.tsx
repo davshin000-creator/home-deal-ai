@@ -605,8 +605,7 @@ export default function RealEstateWorkspaceV9() {
             Find the right property.
           </h1>
           <p className="mt-3 max-w-xl text-sm leading-7 text-slate-400">
-            Explore sale listings, compare property details,
-            and open AI value analysis when you need it.
+            Explore sale listings, compare properties, and check AI-estimated value.
           </p>
         </header>
 
