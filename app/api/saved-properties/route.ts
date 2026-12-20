@@ -75,74 +75,94 @@ export async function POST(request: Request) {
 
   const supabase = createSupabaseAdminClient();
 
-  const payload = {
-    user_id: user.id,
-    address,
-    country,
-    city: property.city,
-    state: property.state,
-    listing_price: property.price,
-    fair_value: property.fairValue,
-    estimated_rent: property.estimatedRent,
-    brain_score: property.brainScore,
-    recommendation: property.recommendation,
-    summary: property.summary,
-    image_url: property.imageUrl ?? null,
-    strengths: property.strengths,
-    risks: property.risks,
+  const listingSummary = "Saved sale listing. Detailed value analysis has not been requested.";
+  const text = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : undefined;
+  const number = (value: unknown) => {
+    if (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value.trim())) {
+      value = Number(value);
+    }
+    return typeof value === "number" && Number.isFinite(value) && value >= 0
+      ? value : undefined;
   };
-
-  const success = () => NextResponse.json({ success: true });
+  const positive = (value: unknown) => {
+    const n = number(value);
+    return n !== undefined && n > 0 ? n : undefined;
+  };
+  const price = positive(property.price);
+  const fairValue = positive(property.fairValue);
+  const estimatedRent = positive(property.estimatedRent);
+  const score = number(property.brainScore);
+  const brainScore = score !== undefined && score <= 100 ? Math.round(score) : undefined;
+  const recommendation = text(property.recommendation);
+  const summary = text(property.summary);
+  const listingOnly = property.saveMode === "listing" || summary === listingSummary ||
+    (fairValue === undefined && estimatedRent === undefined && brainScore === undefined);
+  const city = text(property.city);
+  const state = text(property.state);
+  const image = text(property.imageUrl);
+  const metadata = {
+    ...(city !== undefined ? { city } : {}),
+    ...(state !== undefined ? { state } : {}),
+    ...(price !== undefined ? { listing_price: price } : {}),
+    ...(image !== undefined ? { image_url: image } : {}),
+  };
+  const analysis = listingOnly ? {} : {
+    ...(fairValue !== undefined ? { fair_value: fairValue } : {}),
+    ...(estimatedRent !== undefined ? { estimated_rent: estimatedRent } : {}),
+    ...(brainScore !== undefined ? { brain_score: brainScore } : {}),
+    ...(recommendation !== undefined ? { recommendation } : {}),
+    ...(summary !== undefined ? { summary } : {}),
+    ...(Array.isArray(property.strengths) && property.strengths.length ? { strengths: property.strengths } : {}),
+    ...(Array.isArray(property.risks) && property.risks.length ? { risks: property.risks } : {}),
+  };
+  // Existing schema defaults are placeholders for unavailable analysis, not estimates.
+  const insertPayload = {
+    user_id: user.id, address, country,
+    listing_price: 0, fair_value: 0, estimated_rent: 0, brain_score: 0,
+    recommendation: "WAIT", strengths: [], risks: [],
+    summary: listingOnly ? listingSummary : (summary ?? null),
+    ...metadata, ...analysis,
+  };
+  const success = () => NextResponse.json({ success: true }, {
+    headers: { "x-nestrova-saved-version": "12z" },
+  });
   const conflict = () => NextResponse.json(
     { error: "Saved property conflict. Please refresh and try again." },
     { status: 409 },
   );
-  const failed = (stage: string, code?: string) => {
-    console.error("saved_properties_write", stage, code ?? "UNKNOWN");
-    return NextResponse.json(
-      { error: "Could not save property." },
-      { status: 500 },
-    );
+  const failed = (stage: string, error: { code?: string; message?: string }) => {
+    const column = /^null value in column "([a-z_][a-z0-9_]*)"/.exec(error.message ?? "")?.[1];
+    console.error("saved_properties_write_v12z", stage, error.code ?? "UNKNOWN", column ?? "-");
+    return NextResponse.json({ error: "Could not save property." }, { status: 500 });
   };
-
-  const findExisting = () => supabase
-    .from("saved_properties")
-    .select("id")
-    .eq("user_id", user.id)
-    .eq("country", country)
-    .eq("address", address)
-    .limit(2);
-
-  const updateExisting = async (id: string | number) => {
-    const { data, error } = await supabase
-      .from("saved_properties")
-      .update(payload)
-      .eq("id", id)
-      .eq("user_id", user.id)
-      .eq("country", country)
-      .eq("address", address)
+  // Match the observed database uniqueness key; never merge across countries.
+  const findExisting = () => supabase.from("saved_properties").select("id,country")
+    .eq("user_id", user.id).eq("address", address).limit(2);
+  const updateExisting = async (row: { id: string | number; country: string }) => {
+    if (row.country !== country) return conflict();
+    // Saving a search result twice must not erase a completed analysis.
+    if (listingOnly) return success();
+    const { data, error } = await supabase.from("saved_properties")
+      .update({ ...metadata, ...analysis })
+      .eq("id", row.id).eq("user_id", user.id).eq("country", country).eq("address", address)
       .select("id");
-    if (error) return failed("update", error.code);
+    if (error) return failed("update", error);
     return data?.length === 1 ? success() : conflict();
   };
-
   const existing = await findExisting();
-  if (existing.error) return failed("lookup", existing.error.code);
+  if (existing.error) return failed("lookup", existing.error);
   const rows = existing.data ?? [];
   if (rows.length > 1) return conflict();
-  if (rows.length === 1) return updateExisting(rows[0].id);
-
-  const inserted = await supabase.from("saved_properties").insert(payload);
+  if (rows.length === 1) return updateExisting(rows[0]);
+  const inserted = await supabase.from("saved_properties").insert(insertPayload);
   if (!inserted.error) return success();
-  if (inserted.error.code !== "23505") {
-    return failed("insert", inserted.error.code);
-  }
-
-  // Another request may have inserted the same property meanwhile.
+  if (inserted.error.code !== "23505") return failed("insert", inserted.error);
+  // Recover once if a concurrent request inserted the same property.
   const raced = await findExisting();
-  if (raced.error) return failed("retry_lookup", raced.error.code);
+  if (raced.error) return failed("retry_lookup", raced.error);
   const racedRows = raced.data ?? [];
-  return racedRows.length === 1 ? updateExisting(racedRows[0].id) : conflict();
+  return racedRows.length === 1 ? updateExisting(racedRows[0]) : conflict();
 }
 
 export async function DELETE(request: Request) {
