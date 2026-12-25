@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { parseListingFilters, sameListingFilters, type ListingFilters } from "@/lib/real-estate/listing-filters";
 import { parseListingLocation, type ListingLocation } from "@/lib/real-estate/listing-location";
 import { getCurrentUserProfile } from "@/lib/supabase/server";
+import { prepareGuestBrowseV16 } from "@/lib/real-estate/guest-browse-v16";
 
 const HOME_DEAL_API_URL =
   process.env.HOME_DEAL_API_URL ||
@@ -28,18 +29,24 @@ export async function POST(request: Request) {
       }
     );
 
-    if (!user) {
-      return NextResponse.json(
-        {
-          detail: "Please sign in to find deals.",
-        },
-        { status: 401 }
-      );
+    const body = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ detail: "Invalid search request." }, { status: 400 });
     }
 
-    const body = await request.json();
-
     const browse = body.mode === "browse";
+
+    if (!user && (!browse || body.page_offset !== 0 ||
+        body.expected_page_size !== undefined || body.map_bounds != null ||
+        body.property_address !== undefined ||
+        (body.listing_filters !== undefined &&
+          (!body.listing_filters || typeof body.listing_filters !== "object" ||
+            Array.isArray(body.listing_filters) || Object.keys(body.listing_filters).length !== 0)))) {
+      return NextResponse.json({
+        detail: "Sign in free for address, map, advanced filters, or additional listing pages.",
+        requires_signup: true
+      }, { status: 401 });
+    }
 
     if (browse && !INTERNAL_API_KEY?.trim()) {
       return NextResponse.json(
@@ -162,10 +169,32 @@ export async function POST(request: Request) {
     }
 
     const hasFilters = Object.keys(filters).length > 0;
+    let guestKey: string | null = null;
+
+    if (!user) {
+      if (!hasZip && (typeof body.city !== "string" ||
+          typeof body.state !== "string" || city.length > 100 ||
+          !/^[A-Z]{2}$/.test(state) || !parseListingLocation(city + ", " + state))) {
+        return NextResponse.json({
+          detail: "Enter a valid city and state or ZIP code."
+        }, { status: 400 });
+      }
+
+      const slot = prepareGuestBrowseV16(request);
+
+      if (!slot.ok) {
+        return NextResponse.json({
+          detail: slot.detail,
+          requires_signup: slot.status === 401 || slot.status === 429
+        }, { status: slot.status });
+      }
+      guestKey = slot.guestKey;
+    }
+
     const backendStartedAt = Date.now();
 
     const response = await fetch(
-      `${HOME_DEAL_API_URL}${paged ? "/find-deals/browse-page" : area ? "/find-deals/browse-area" : browse ? "/find-deals/browse" : "/find-deals"}`,
+      `${HOME_DEAL_API_URL}${guestKey ? "/find-deals/guest-preview" : paged ? "/find-deals/browse-page" : area ? "/find-deals/browse-area" : browse ? "/find-deals/browse" : "/find-deals"}`,
       {
         method: "POST",
 
@@ -180,7 +209,13 @@ export async function POST(request: Request) {
             : {}),
         },
 
-        body: JSON.stringify({
+        body: JSON.stringify(guestKey ? {
+          city,
+          state,
+          max_price: maxPrice,
+          ...(location?.zip_code ? { zip_code: location.zip_code } : {}),
+          guest_key: guestKey,
+        } : {
           city,
           state,
 
@@ -193,12 +228,13 @@ export async function POST(request: Request) {
 
           limit: Number(body.limit || 20),
 
-          user_id: user.id,
+          user_id: user?.id ?? null,
 
-          is_pro: isPro,
+          is_pro: user ? isPro : false,
         }),
 
         cache: "no-store",
+        ...(guestKey ? { redirect: "error" as const } : {}),
       }
     );
 
@@ -231,6 +267,18 @@ export async function POST(request: Request) {
       }
     );
 
+    if (guestKey && (
+      data.guest_preview !== true ||
+      data.plan !== "free" ||
+      !Array.isArray(data.deals) ||
+      data.deals.length > 10 ||
+      data.pagination?.page_size !== 10
+    )) {
+      return NextResponse.json({
+        detail: "Guest listing preview is unavailable."
+      }, { status: 502 });
+    }
+
     if (hasFilters && !sameListingFilters(data.listing_filters, filters)) {
       return NextResponse.json(
         { detail: "Advanced search is not available or the filter response is invalid." },
@@ -252,9 +300,10 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ...data,
 
-      server_verified_pro: isPro,
+      is_guest: !user,
+      server_verified_pro: user ? isPro : false,
 
-      plan: isPro
+      plan: user && isPro
         ? "pro"
         : "free",
     });

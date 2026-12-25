@@ -267,7 +267,7 @@ export default function PriceCheck({
           </>}
           <details>
             <summary className="cursor-pointer text-[#98eadc]">How to read this comparison</summary>
-            <p className="mt-1">Range width is the difference between the high and low estimates divided by the estimated value. Accuracy against closed sales is unverified.</p>
+            <p className="mt-1">Range width is the high minus low estimate, divided by the estimated value. It is not a probability or an accuracy score. Accuracy against closed sales is unverified.</p>
             <p>The rank includes this home. We use asking prices from active or inactive listings last seen active within 90 days of the analysis. Matches are within 2 miles, in the same ZIP and of the same type, with floor area within 25% and a difference of up to one bedroom and one bathroom.</p>
             <p>Standard and new-construction listings are compared separately. Each group needs at least three matches. The labels describe the comparison listings.</p>
           </details>

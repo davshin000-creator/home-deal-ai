@@ -174,6 +174,39 @@ function propertyAnalysisHref(deal: Deal): string {
   return `/analyze?${params.toString()}`;
 }
 
+function trackExploreV16(
+  eventName: string,
+  signedIn: boolean,
+  metadata: Record<string, string | number> = {}
+) {
+  let sessionId: string | undefined;
+
+  try {
+    sessionId = sessionStorage.getItem("nestrova_v16_session") || undefined;
+
+    if (!sessionId) {
+      sessionId = crypto.randomUUID();
+      sessionStorage.setItem("nestrova_v16_session", sessionId);
+    }
+  } catch {}
+
+  void fetch("/api/analytics/event", {
+    method: "POST",
+    credentials: "same-origin",
+    keepalive: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      event_name: eventName,
+      page_path: window.location.pathname === "/" ? "/" : "/real-estate",
+      metadata: {
+        actor: signedIn ? "member" : "guest",
+        ...(sessionId ? { session_id: sessionId } : {}),
+        ...metadata
+      }
+    })
+  }).catch(() => {});
+}
+
 export default function RealEstateWorkspaceV9() {
   const { isLoaded, isSignedIn, user } = useUser();
   const accountKey = isLoaded ? user?.id ?? "guest" : null;
@@ -327,6 +360,7 @@ export default function RealEstateWorkspaceV9() {
   async function saveDeal(deal: Deal) {
     if (!isLoaded) return;
     if (!isSignedIn || !user?.id) {
+      trackExploreV16("re_signup_prompt_v16", false, { reason: "save_property" });
       setSaveNotice("Sign in to save this property.");
       return;
     }
@@ -451,7 +485,9 @@ export default function RealEstateWorkspaceV9() {
     setMapLocation(area ? "Map area" : location!.mapTarget);
     setNotice("");
 
-    if (!isSignedIn) {
+    if (!isSignedIn && (area || location?.property_address || Object.keys(filters).length > 0)) {
+      setNotice("Sign in free for address, map-area, or advanced-filter searches.");
+      trackExploreV16("re_signup_prompt_v16", false, { reason: "guest_search_scope" });
       setPhase("signin");
       return;
     }
@@ -472,6 +508,10 @@ export default function RealEstateWorkspaceV9() {
     requestRef.current = controller;
     setPhase("loading");
 
+    trackExploreV16("re_search_started_v16", Boolean(isSignedIn), {
+      scope: area ? "map" : location?.kind ?? "city"
+    });
+
     try {
       const response = await fetch("/api/find-deals", {
         method: "POST",
@@ -491,7 +531,21 @@ export default function RealEstateWorkspaceV9() {
             ? payload.detail
             : "Search is unavailable right now."
         );
-        setPhase(response.status === 401 ? "signin" : "error");
+        const signup = response.status === 401 ||
+          (!isSignedIn && response.status === 429);
+
+        trackExploreV16("re_search_failed_v16", Boolean(isSignedIn), {
+          status: response.status
+        });
+
+        if (signup) {
+          trackExploreV16("re_signup_prompt_v16", Boolean(isSignedIn), {
+            reason: "search_response",
+            status: response.status
+          });
+        }
+
+        setPhase(signup ? "signin" : "error");
         return;
       }
 
@@ -507,12 +561,21 @@ export default function RealEstateWorkspaceV9() {
       setDeals(validDeals);
       setSelected(validDeals[0] ?? null);
       setSearchSeconds((performance.now() - startedAt) / 1000);
+
+      trackExploreV16("re_search_completed_v16", Boolean(isSignedIn), {
+        result_count: validDeals.length,
+        duration_ms: Math.round(performance.now() - startedAt)
+      });
+
       setPhase("results");
     } catch (error) {
       if (controller.signal.aborted || accountRef.current !== owner) return;
       setNotice(
         error instanceof Error ? error.message : "Search connection failed."
       );
+      trackExploreV16("re_search_failed_v16", Boolean(isSignedIn), {
+        reason: "connection_or_response"
+      });
       setPhase("error");
     } finally {
       if (requestRef.current === controller) requestRef.current = null;
@@ -776,7 +839,7 @@ export default function RealEstateWorkspaceV9() {
         {!isSignedIn && (
           <p data-price-sample="v1"
             className="mt-3 text-sm leading-6 text-slate-300">
-            Sign in to search listings, or{" "}
+            Try a limited city or ZIP preview when available, or{" "}
             <Link
               href="/is-this-house-overpriced"
               prefetch={false}
@@ -789,6 +852,18 @@ export default function RealEstateWorkspaceV9() {
         <p className="mt-3 text-xs text-slate-400">
           Search by city and state, ZIP code, or full street address. RentCast observed asking prices; not a complete or live MLS feed.
         </p>
+
+        <details data-v16-trust="source-guide" className="mt-3 rounded-xl border border-white/10 bg-[#101a25] px-4 py-3 text-xs leading-6 text-slate-300">
+          <summary className="cursor-pointer font-medium text-[#83dfd0]">
+            How we report property prices
+          </summary>
+
+          <ul className="mt-2 list-disc space-y-1 pl-4">
+            <li>Asking price: the most recent supported listing observation, with its date when available.</li>
+            <li>Estimated market value: a model estimate, not an appraisal or a confirmed sale.</li>
+            <li>Recorded sales and comparable evidence are shown separately when the source supports them. Missing evidence is not replaced with invented figures.</li>
+          </ul>
+        </details>
 
         {phase === "results" && queryRef.current && (
           <div className="mt-3 rounded-lg border border-[#70d6c6]/15 bg-[#70d6c6]/5 px-4 py-3 text-xs text-slate-300">
@@ -880,7 +955,7 @@ export default function RealEstateWorkspaceV9() {
               <div className="px-6 py-10">
                 <h3 className="font-semibold">Continue with your account</h3>
                 <p className="mt-3 text-sm leading-7 text-slate-400">
-                  Sign in to search properties with your existing plan.
+                  {notice || "Sign in free to continue exploring properties."}
                 </p>
                 <SignInButton
                   className="mt-5 inline-flex rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#101820]"
@@ -970,6 +1045,7 @@ export default function RealEstateWorkspaceV9() {
 
                     <Link
                       href={propertyAnalysisHref(deal)}
+                      onClick={() => trackExploreV16("re_analysis_opened_v16", Boolean(isSignedIn))}
                       className="inline-flex min-h-9 items-center justify-center rounded-lg border border-white/15 px-3 text-xs font-semibold text-slate-200 transition hover:bg-white/[0.07]"
                     >
                       Analyze property ↗
@@ -984,10 +1060,17 @@ export default function RealEstateWorkspaceV9() {
               <div className="space-y-2 border-t border-white/10 p-4 text-xs text-slate-400">
                 {pageInfo.next_offset !== null ? (
                   <>
-                    <button type="button" onClick={() => void loadMore()} disabled={moreLoading || !isSignedIn} className="w-full rounded-xl border border-[#70d6c6]/40 bg-[#70d6c6]/10 px-4 py-3 font-semibold text-[#91e8db] disabled:opacity-50">
-                      {moreLoading ? "Loading..." : "Load more listings"}
-                    </button>
-                    <p>Each uncached page uses one search allowance. Filters apply to loaded listings.</p>
+                    {isSignedIn ? <>
+                      <button type="button" onClick={() => void loadMore()} disabled={moreLoading} className="w-full rounded-xl border border-[#70d6c6]/40 bg-[#70d6c6]/10 px-4 py-3 font-semibold text-[#91e8db] disabled:opacity-50">
+                        {moreLoading ? "Loading..." : "Load more listings"}
+                      </button>
+                      <p>Each uncached page uses one search allowance. Filters apply to loaded listings.</p>
+                    </> : <>
+                      <SignInButton className="inline-flex rounded-xl bg-white px-4 py-3 text-sm font-semibold text-[#101820]">
+                        Sign in free to see more listings
+                      </SignInButton>
+                      <p>Up to one guest preview per network each day, subject to availability.</p>
+                    </>}
                   </>
                 ) : <p>{pageInfo.end_reason === "page_cap" ? "Search page limit reached. Refine your search to explore more." : "End of returned provider pages for this query."}</p>}
                 {moreNotice && <p role="status">{moreNotice}</p>}
@@ -1010,6 +1093,7 @@ export default function RealEstateWorkspaceV9() {
                 <PropertyEvidenceDetailsV11 deal={selected} />
                 <Link
                   href={propertyAnalysisHref(selected)}
+                  onClick={() => trackExploreV16("re_analysis_opened_v16", Boolean(isSignedIn))}
                   className="mt-5 inline-flex items-center justify-center rounded-xl bg-[#68d4c5] px-5 py-3 text-sm font-semibold text-[#0d1724] transition hover:bg-[#91e6da]"
                 >
                   Analyze selected property ↗

@@ -54,11 +54,11 @@ export default function PropertyPriceDetailsV11({
         </dd>
         {current.range && (
           <dd className="mt-2 text-xs text-slate-300">
-            {priceUSD(current.range[0])} - {priceUSD(current.range[1])}
+            Estimated range: {priceUSD(current.range[0])} - {priceUSD(current.range[1])}
           </dd>
         )}
         <dd className="mt-2 text-xs leading-5 text-slate-400">
-          {current.marketSource}. Not a recorded sale price.
+          {current.marketSource}. An estimate is not a recorded sale price.
         </dd>
       </div>
       </>}
@@ -71,7 +71,7 @@ export default function PropertyPriceDetailsV11({
         <dd className="mt-2 text-xs leading-5 text-slate-400">
           {p.sale
             ? p.sale.date + " - RentCast property record"
-            : "No supported sale record in this response."}
+            : "No recorded sale could be verified from this response."}
         </dd>
       </div>
 
