@@ -4,7 +4,7 @@ const sections = [
   {
     number: "01",
     title: "Information We Collect",
-    body: "We may collect account information such as your name, email address, user ID, saved properties, analysis history, alert settings, usage counts, and information you enter into the platform such as addresses, listing prices, and search criteria.",
+    body: "We may collect account information such as your name, email address, user ID, saved properties, analysis history, alert settings, usage counts, and information you enter into the platform such as addresses, listing prices, and search criteria. We also record platform interactions, including page paths, event information, browser user-agent information, and campaign tags such as UTM source, medium, and campaign when available. We use a first-party analytics cookie (nsv18_analytics_sid) containing a randomly generated session identifier. This cookie is configured to expire after 30 minutes and its expiration is refreshed when analytics events are recorded. When signed in, analytics events may be associated with your account. This information helps us understand platform usage and improve the service. You can block or delete cookies through your browser settings.",
   },
   {
     number: "02",
