@@ -668,7 +668,7 @@ const usageResponse = await fetch(
         ...parsePropertyLocationForCountry(result.address),
 
         price: result.listing_price,
-        fairValue: result.fair_value,
+        fairValue: countryCode === "US" ? readPriceEvidence(result).market ?? undefined : result.fair_value,
         estimatedRent: result.estimated_monthly_rent,
 
         brainScore: overallScore,
@@ -720,7 +720,7 @@ risks: [],
         method: "POST",
         signal: request.controller.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user_id: user.id, property: result, investor_type: "Modern investor", is_pro: isPro }),
+        body: JSON.stringify({ user_id: user.id, property: { ...result, country: countryCode }, investor_type: "Modern investor", is_pro: isPro }),
       });
 
       const data = await response.json();
@@ -1419,10 +1419,10 @@ const resultLocation = result
     analysis_schema_version: result.analysis_schema_version,
     evidence_notice: result.evidence_notice,
     listing_price: result.listing_price,
-    fair_value: result.fair_value,
-    fair_value_low: result.fair_value_low,
-    fair_value_high: result.fair_value_high,
-    discount_percent: result.discount_percent,
+    fair_value: countryCode === "US" ? priceEvidence.market ?? undefined : result.fair_value,
+    fair_value_low: countryCode === "US" ? priceEvidence.range?.[0] : result.fair_value_low,
+    fair_value_high: countryCode === "US" ? priceEvidence.range?.[1] : result.fair_value_high,
+    discount_percent: presentation?.priceLimited ? undefined : result.discount_percent,
     estimated_monthly_rent: result.estimated_monthly_rent,
     gross_rent_yield: result.gross_rent_yield,
     estimated_monthly_cash_flow:
@@ -1455,9 +1455,14 @@ const resultLocation = result
 
             <div className="relative overflow-hidden rounded-[38px] border border-cyan-400/20 bg-cyan-400/[0.05] p-6 backdrop-blur-2xl">
   <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-cyan-300">
-    AI Negotiation
+    {presentation?.priceLimited ? "Illustrative Offer Scenarios" : "AI Negotiation"}
   </p>
 
+  {presentation?.offerUnavailable ? (
+    <p className="mt-4 text-sm leading-6 text-white/75">
+      {result.negotiation?.strategy || "Offer targets are unavailable until price evidence is verified."}
+    </p>
+  ) : (<>
   <div
     className={
       isGuestResult && !guestUnlocked
@@ -1467,35 +1472,37 @@ const resultLocation = result
   >
     <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        <p className="text-xs text-white/40">Suggested Offer</p>
+        <p className="text-xs text-white/40">{presentation?.priceLimited ? "Scenario Offer" : "Suggested Offer"}</p>
         <p className="mt-2 text-2xl font-semibold">
           {moneyForCountry(result.negotiation?.suggested_offer)}
         </p>
       </div>
 
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        <p className="text-xs text-white/40">Target Offer</p>
+        <p className="text-xs text-white/40">{presentation?.priceLimited ? "Scenario Target" : "Target Offer"}</p>
         <p className="mt-2 text-2xl font-semibold">
           {moneyForCountry(result.negotiation?.recommended_target)}
         </p>
       </div>
 
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        <p className="text-xs text-white/40">Maximum Offer</p>
+        <p className="text-xs text-white/40">{presentation?.priceLimited ? "Scenario Upper Bound" : "Maximum Offer"}</p>
         <p className="mt-2 text-2xl font-semibold">
           {moneyForCountry(result.negotiation?.maximum_offer)}
         </p>
       </div>
 
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        <p className="text-xs text-white/40">Potential Savings</p>
+        <p className="text-xs text-white/40">{presentation?.priceLimited ? "Modeled Price Difference" : "Potential Savings"}</p>
         <p className="mt-2 text-2xl font-semibold text-emerald-300">
           {moneyForCountry(result.negotiation?.estimated_savings)}
         </p>
       </div>
     </div>
     <p className="mt-4 text-xs leading-5 text-white/50">
-      {negotiationSavingsBasis(result)
+      {presentation?.priceLimited
+        ? "Scenario values are illustrative, not verified offer recommendations or promised savings. Confirm recent comparable sales."
+        : negotiationSavingsBasis(result)
         ? "Potential savings compares the analysis input price with the target offer, with a minimum of zero. Values are rounded and transaction costs are excluded."
         : "The calculation basis for the reported savings is unavailable. Compare the offers with the analysis input price before making a decision."}
     </p>
@@ -1530,6 +1537,7 @@ const resultLocation = result
       </div>
     </div>
   )}
+  </>)}
 </div>
 
             <div className="grid min-w-0 gap-6 xl:grid-cols-3">

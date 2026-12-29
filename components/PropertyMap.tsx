@@ -73,7 +73,7 @@ export default function PropertyMap({
 
       if (!apiKey) {
         setMapError(
-          "Google Maps API key is not configured.",
+          "Interactive maps are unavailable here. Use Open in Google Maps to view the property.",
         );
         setLoading(false);
         return;
@@ -155,7 +155,7 @@ export default function PropertyMap({
           });
 
         const result =
-          response.results[0];
+          response?.results?.[0];
 
         if (!result) {
           throw new Error(
@@ -219,7 +219,7 @@ export default function PropertyMap({
         }
 
         const panoramaLocation =
-          panoramaResult.data.location;
+          panoramaResult?.data?.location;
 
         if (
           !panoramaLocation?.latLng
@@ -227,6 +227,7 @@ export default function PropertyMap({
           setStreetViewAvailable(
             false,
           );
+          setLoading(false);
 
           return;
         }
@@ -272,9 +273,7 @@ export default function PropertyMap({
 
         if (!cancelled) {
           setMapError(
-            error instanceof Error
-              ? error.message
-              : "Location intelligence could not be loaded.",
+            "Interactive maps are temporarily unavailable. Use Open in Google Maps to view the property.",
           );
 
           setLoading(false);

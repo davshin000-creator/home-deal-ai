@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { prepareAnalysisPresentation } from "@/lib/real-estate/analysis-presentation";
+import { priceComparisonForRow } from "@/lib/real-estate/price-comparison-evidence";
 import {
   createSupabaseAdminClient,
   getCurrentUserProfile,
@@ -48,12 +50,21 @@ function buildReportHtml({
   const score = safeNumber(property.deal_score);
   const reportGrade = grade(score);
 
-  const fairValue = safeNumber(property.fair_value);
-  const listingPrice = safeNumber(property.listing_price);
-
-  const discount = fairValue
-    ? (((fairValue - listingPrice) / fairValue) * 100).toFixed(1)
-    : "0.0";
+  const us = property.country !== "CA" && property.country !== "KR";
+  const comparison = priceComparisonForRow(property);
+  const fairValue = us ? comparison.estimate ?? 0 : safeNumber(property.fair_value);
+  const listingPrice = us ? comparison.price ?? 0 : safeNumber(property.listing_price);
+  const verifiedGap = comparison.gap;
+  const priceGap = us
+    ? verifiedGap ? `${verifiedGap.percent.toFixed(1)}%` : "Not verified"
+    : fairValue > 0 && listingPrice > 0
+      ? `${(((fairValue - listingPrice) / fairValue) * 100).toFixed(1)}%`
+      : "Not available";
+  const listingLabel = us
+    ? comparison.evidence.listing?.fresh ? "Observed asking price"
+      : comparison.evidence.listing ? "Last observed asking price" : "Analysis input price"
+    : "Listing price";
+  const estimateLabel = us ? "Reported market estimate (reference)" : "AI fair value";
 
   const available = Number.isFinite(property.expected_appreciation) && fairValue > 0;
   const annualAppreciation =
@@ -352,11 +363,11 @@ function buildReportHtml({
       <div class="card">
 
         <div class="label">
-          Listing Price
+          ${listingLabel}
         </div>
 
         <div class="value">
-          ${money(listingPrice)}
+          ${listingPrice > 0 ? money(listingPrice) : "Not available"}
         </div>
 
       </div>
@@ -365,11 +376,11 @@ function buildReportHtml({
       <div class="card">
 
         <div class="label">
-          AI Fair Value
+          ${estimateLabel}
         </div>
 
         <div class="value">
-          ${money(fairValue)}
+          ${fairValue > 0 ? money(fairValue) : "Not available"}
         </div>
 
       </div>
@@ -378,11 +389,11 @@ function buildReportHtml({
       <div class="card">
 
         <div class="label">
-          Discount to Value
+          ${us ? "Current-market price gap" : "Discount to value"}
         </div>
 
         <div class="value">
-          ${discount}%
+          ${priceGap}
         </div>
 
       </div>
@@ -491,7 +502,7 @@ function buildReportHtml({
     </h2>
 
     <p class="muted">
-      ${available ? "Scenario using a score-based annual assumption." : "Price scenario unavailable."}
+      ${available ? "Illustrative scenario using the reported estimate and a score-based annual assumption, not a forecast of this property's actual sale price." : "Price scenario unavailable."}
     </p>
 
 
@@ -574,13 +585,13 @@ export async function POST(request: Request) {
 
     const body = await request.json();
 
-    const property = body.property;
+    const rawProperty = body.property;
 
     const investorType = String(
       body.investor_type || "Beginner"
     );
 
-    if (!property?.address) {
+    if (!rawProperty?.address) {
       return NextResponse.json(
         {
           error:
@@ -590,6 +601,12 @@ export async function POST(request: Request) {
       );
     }
 
+    const country = rawProperty.country === "CA" || rawProperty.country === "KR"
+      ? rawProperty.country : "US";
+    const presentation = prepareAnalysisPresentation({...rawProperty, country}, {country});
+    const property = presentation.result;
+    const reportComparison = priceComparisonForRow(property);
+
     const propertyContext = {
       address: property.address,
 
@@ -597,7 +614,7 @@ export async function POST(request: Request) {
         safeNumber(property.listing_price),
 
       fair_value:
-        safeNumber(property.fair_value),
+        country === "US" ? reportComparison.estimate : safeNumber(property.fair_value),
 
       estimated_monthly_rent:
         safeNumber(
@@ -634,7 +651,16 @@ export async function POST(request: Request) {
     let aiText =
       "Preview mode. Upgrade to Pro to unlock the full negotiation, risk, and exit strategy sections.";
 
-    if (isPro) {
+    if (isPro && presentation.priceLimited) {
+      // An AI generation step must not fill gaps in the provider evidence.
+      // This deterministic brief preserves scenario and due-diligence guidance.
+      aiText = [
+        property.negotiation?.strategy || "Current price evidence is incomplete.",
+        "Review recent comparable completed sales, confirm the active asking price and valuation date, and verify property condition and financing costs.",
+        "Use the report's cash-flow and price scenarios as illustrations of the stated assumptions, not a guarantee of performance.",
+        "No current-market price conclusion or actionable offer recommendation is supported by this evidence.",
+      ].join("\n\n");
+    } else if (isPro) {
       const openAiResponse = await fetch(
         "https://api.openai.com/v1/chat/completions",
         {
