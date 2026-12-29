@@ -96,6 +96,9 @@ export function readPriceEvidence(value: unknown, now = Date.now()) {
 
   return {
     input,market,range,
+    // Schema v1 does not transmit a provider-confirmed valuation date.
+    // The listing observation or analysis creation date is not a substitute.
+    marketValuationDate: null as string | null,
     marketSource: verifiedValue !== null
       ? "RentCast AVM - valuation date unavailable"
       : market !== null
@@ -132,7 +135,7 @@ export function compareAsks(row:unknown, price:unknown):
   const area=num(h.square_footage), type=h.property_type;
   if (!zip || !(area>=100 && area<=50000 && num(price)>0) ||
       !Array.isArray(h.comparables) || e.comparable_price_kind!=="listing_asking_price" ||
-      e.identity!=="exact_normalized_address" || e.currency!=="USD" || e.schema_version!==1 ||
+      e.identity!=="exact_normalized_address" || !readPriceEvidence(row).usesUSD ||
       typeof type!=="string" || !["Single Family","Condo","Townhouse","Manufactured"].includes(type))
     return null;
 
