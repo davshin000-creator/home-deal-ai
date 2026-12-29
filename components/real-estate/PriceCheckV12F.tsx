@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 import { compareAsks, readPriceEvidence } from "@/lib/real-estate/price-evidence-display";
+import { comparePriceEvidence, comparisonMessage } from "@/lib/real-estate/price-comparison-evidence";
 
 type Saved = {
   range: [number,number];
@@ -97,9 +98,10 @@ export default function PriceCheck({
     if (!request) return;
 
     const ctl = new AbortController();
-    setLookupState({request,status:"loading"});
 
     const id = setTimeout(async()=>{
+      if (ctl.signal.aborted) return;
+      setLookupState({request,status:"loading"});
       try {
         const r = await fetch("/api/saved-price-range",{
           method:"POST",
@@ -135,17 +137,19 @@ export default function PriceCheck({
   const evidence = p.range ? p : saved;
   const price = p.input;
   const fallback=typeof children==="function" ? children(p) : children;
-  const unavailable=fallback ?? (request ? (
+  const unavailable=fallback ?? (request || address !== undefined ? (
     <div className="col-span-full rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
       <dt className="font-semibold text-white">Price check</dt>
       <dd role="status" className="mt-2 text-xs leading-5 text-slate-400">
-        {current?.status==="empty" ? "No recent saved estimate for this property." :
+        {!ask ? (p.listing ? "The listing observation has expired. Search again to refresh the asking price."
+          : "No independently verified active asking price is available.") :
+          current?.status==="empty" ? "No recent saved estimate for this property. Open Analyze property to check available evidence." :
           current?.status==="error" ? "Saved estimate could not be loaded." :
-          "Checking saved price estimate..."}
+          request ? "Checking saved price estimate..." : "No valid estimate range is available."}
       </dd>
-      {current?.status==="error" && (
+      {ask && request && current?.status==="error" && (
         <dd className="mt-2">
-          <button type="button" onClick={()=>setRetry(n=>n+1)}
+          <button type="button" onClick={()=>{setLookupState({request,status:"loading"});setRetry(n=>n+1);}}
             className="text-xs font-semibold text-[#98eadc] underline underline-offset-4">
             Try again
           </button>
@@ -176,24 +180,23 @@ export default function PriceCheck({
     {title:"New-construction asks per sq ft",label:"new-construction listings",group:peers?.newConstruction},
   ].flatMap(({title,label,group})=>group?.stats
     ? [{title,label,n:group.n,stats:group.stats}] : []);
-  const state = price<lo
-    ? "Below range"
-    : price>hi
-    ? "Above range"
-    : "Within range";
+  const comparison = comparePriceEvidence({
+    price,
+    askingState: p.listing ? ask ? "fresh" : "stale" : "unverified",
+    estimate: market,
+    range: [lo,hi],
+    valuationDate: p.range ? p.marketValuationDate : null,
+  });
+  const state = comparison.reference?.position === "below" ? "Below reference range"
+    : comparison.reference?.position === "above" ? "Above reference range" : "Within reference range";
 
   const min = Math.min(lo,price);
   const max = Math.max(hi,price);
   const at = (v:number)=>4+92*(v-min)/(max-min);
-
-  const diff = Math.abs(price-market);
-  const pct = 100*diff/market;
-
-  const delta = diff===0
-    ? "Matches"
-    : usd(diff)+" ("+
-      (pct<0.05?"<0.1":pct.toFixed(1))+
-      "%) "+(price>market?"above":"below");
+  const delta = comparison.gap
+    ? (comparison.gap.amount > 0 ? "+" : "") + usd(comparison.gap.amount) + " (" +
+      (comparison.gap.percent > 0 ? "+" : "") + comparison.gap.percent.toFixed(1) + "%)"
+    : null;
 
   return (
     <div className="col-span-full min-w-0 rounded-2xl border border-[#31514f] bg-[#102329] p-4 text-sm text-slate-200">
@@ -201,7 +204,7 @@ export default function PriceCheck({
       <dt className="flex flex-wrap items-center justify-between gap-2 font-semibold text-white">
         Price check
         <span className="rounded-full bg-[#20403f] px-3 py-1 text-xs text-[#97ebda]">
-          {state}
+          {comparison.gap ? state : "Reference only"}
         </span>
       </dt>
 
@@ -235,12 +238,18 @@ export default function PriceCheck({
         </div>
 
         <div className="flex flex-wrap justify-between gap-1 text-xs text-[#98eadc]">
-          <span>Estimated range</span>
+          <span>Reported estimate range</span>
           <span>{usd(lo)} &ndash; {usd(hi)}</span>
         </div>
 
         <p className="border-t border-white/10 pt-3 text-sm">
-          {delta} the {usd(market)} estimate.
+          {delta ? delta + " versus the dated " + usd(market) + " estimate."
+            : "Reported estimate: " + usd(market) + ". " + state + "."}
+          <span className="mt-1 block text-xs leading-5 text-slate-400">
+            {comparisonMessage(comparison.reason)}
+            {!comparison.gap && comparison.reason !== "valuation_date_unavailable" && !p.marketValuationDate
+              ? " Valuation date unavailable; this is a reference only." : ""}
+          </span>
         </p>
 
         <div className="space-y-2 rounded-xl bg-white/5 p-3 text-xs leading-5 text-slate-300">
@@ -285,7 +294,7 @@ export default function PriceCheck({
           )}
 
           <span className="block">
-            RentCast AVM &middot; Valuation date unavailable
+            RentCast AVM &middot; {p.range && p.marketValuationDate ? "Valuation date " + p.marketValuationDate : "Valuation date unavailable"}
           </span>
         </p>
 
