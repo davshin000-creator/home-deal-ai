@@ -125,3 +125,69 @@ test("actual PriceCheck shows reference range, no precise gap, and source caveat
   assert.match(html,/valuation date unavailable/i);assert.match(html,/Within reference range/);
   assert.doesNotMatch(html,/45,334|2\.9%|3\.0%/);
 });
+
+const {prepareAnalysisPresentation} = require("../lib/real-estate/analysis-presentation.ts");
+test("missing verified estimate cannot become a market verdict or offer target",()=>{
+  const row=structuredClone(fixture);
+  row.price_evidence.identity="mismatch";
+  row.status="OVERPRICED";
+  row.summary="The analysis input price is close to estimated market value. Construction year is unavailable.";
+  row.reasons=["The analysis input price is above estimated market value."];
+  row.estimated_monthly_cash_flow=-4500;
+  row.deal_score=23;
+  row.home_report={recommended_action:"BUY",recommendation_label:"Strong Buy",investment_thesis:"The current asking price is below market value."};
+  row.negotiation={recommended_target:1400000,estimated_savings:168334,strategy:"The analysis input price is above the median asking price."};
+  const prepared=prepareAnalysisPresentation(row,{now});
+  assert.equal(prepared.priceLimited,true);
+  assert.equal(prepared.noSupportedValue,true);
+  assert.equal(prepared.offerUnavailable,true);
+  assert.equal(prepared.result.status,"REVIEW PRICE EVIDENCE");
+  assert.equal(prepared.result.deal_score,23);
+  assert.equal(prepared.result.home_report.recommended_action,"REVIEW");
+  assert.equal(prepared.result.negotiation.recommended_target,undefined);
+  assert.equal(prepared.result.discount_percent,undefined);
+  assert.match(prepared.result.summary,/No supported market estimate/);
+  assert.match(prepared.result.summary,/cash flow.*negative/);
+  assert.doesNotMatch(JSON.stringify([prepared.result.summary,prepared.result.home_report,prepared.result.negotiation]),/Strong Buy|close to estimated market value|above estimated market value|above the median asking price/);
+  assert.equal(row.status,"OVERPRICED");
+  assert.equal(row.negotiation.recommended_target,1400000);
+});
+test("undated matched estimate stays useful as a range without an actionable verdict",()=>{
+  const p=prepareAnalysisPresentation({...fixture,status:"UNDERVALUED",deal_score:80,negotiation:{recommended_target:1500000, strategy:"Buy now"}},{now});
+  assert.equal(p.priceLimited,true);assert.equal(p.noSupportedValue,false);assert.equal(p.offerUnavailable,false);
+  assert.equal(p.result.negotiation.recommended_target,1500000);assert.match(p.result.negotiation.strategy,/Illustrative offer scenarios/);
+  assert.match(p.result.summary,/within the reported estimate range/);
+  assert.equal(readPriceEvidence(p.result,now).market,1523000);
+  assert.equal(p.result.deal_score,80);
+  assert.equal(p.result.status,"REVIEW PRICE EVIDENCE");
+});
+test("US evidence policy does not silently change non-US result",()=>{
+  const row={listing_price:800000,fair_value:750000,status:"FAIR",summary:"Existing local analysis.",negotiation:{recommended_target:750000}};
+  const p=prepareAnalysisPresentation(row,{country:"CA",now});
+  assert.equal(p.priceLimited,false);
+  assert.equal(p.result.status,"FAIR");
+  assert.equal(p.result.negotiation.recommended_target,750000);
+});
+test("downloadable report uses the same unknown-gap policy and never renders a missing estimate as zero",()=>{
+  const route=fs.readFileSync(path.join(root,"app/api/ask-ai/report/route.ts"),"utf8");
+  const start=route.indexOf("function money("),end=route.indexOf("export async function POST(");
+  assert.ok(start>=0 && end>start);
+  // Evaluate only the actual pure HTML builder and its local formatting helpers.
+  // No route authentication, database, OpenAI, or network calls are loaded.
+  const js=ts.transpileModule(route.slice(start,end)+"\nmodule.exports=buildReportHtml;",{
+    compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}
+  }).outputText;
+  const sandbox={module:{exports:{}},priceComparisonForRow};
+  require("node:vm").runInNewContext(js,sandbox);
+  const build=sandbox.module.exports;
+  const invalid=structuredClone(fixture);
+  invalid.price_evidence.identity="mismatch";
+  const p=prepareAnalysisPresentation(invalid,{now}).result;
+  const html=build({property:p,aiText:"Reference only",investorType:"QA",isPro:true});
+  assert.match(html,/Current-market price gap\s*<\/div>\s*<div class="value">\s*Not verified/);
+  assert.match(html,/Reported market estimate \(reference\)\s*<\/div>\s*<div class="value">\s*Not available/);
+  assert.doesNotMatch(html,/Discount to Value/);
+  const ref=build({property:fixture,aiText:"Reference only",investorType:"QA",isPro:false});
+  assert.match(ref,/Current-market price gap\s*<\/div>\s*<div class="value">\s*Not verified/);
+  assert.match(ref,/\$1,523,000/);
+});
