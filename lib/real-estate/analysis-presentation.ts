@@ -1,4 +1,5 @@
 import { readPriceEvidence } from "./price-evidence-display";
+import { priceComparisonForRow } from "./price-comparison-evidence";
 
 type Row = Record<string, unknown>;
 const object = (value: unknown): Row =>
@@ -104,10 +105,67 @@ export function prepareAnalysisPresentation<T extends object>(
       strategy_reasons: list(negotiation.strategy_reasons),
     };
   }
+  // Price evidence v19: backend prose and buy/offer verdicts are not proof.
+  // With no verified current comparison, maintain the scenario figures and
+  // regional scores, but never present an unsupported market-price verdict.
+  const comparison = priceComparisonForRow(source, options.now);
+  const priceLimited = (options.country ?? "US") === "US" && comparison.gap === null;
+  const noSupportedValue = priceLimited && price.market === null;
+  const offerUnavailable = priceLimited && comparison.range === null;
+  let presentationNotice = notice;
+  if (priceLimited) {
+    const priceNote = noSupportedValue
+      ? "No supported market estimate is available. A current market-price judgment cannot be verified."
+      : comparison.reference
+        ? `The analysis input is ${comparison.reference.position} the reported estimate range. The range is a reference, not a current market-price judgment.`
+        : "The reported estimate is for reference only. A current market-price judgment cannot be verified.";
+    const cashFlow = source.estimated_monthly_cash_flow;
+    const cashFlowNote = typeof cashFlow === "number" && Number.isFinite(cashFlow)
+      ? `Estimated monthly cash flow under the stated assumptions is ${cashFlow < 0 ? "negative" : cashFlow > 0 ? "positive" : "zero"}.`
+      : "Monthly cash flow is unavailable.";
+    const yearNote = year === null ? "Construction year is unavailable; verify the property's age and condition." : "";
+    const summary = [priceNote, cashFlowNote, yearNote].filter(Boolean).join(" ");
+    const sourceCaveat = "Model scores are indicative, not a verified pricing recommendation. Confirm actual listing status, dated valuation and comparable sales before deciding.";
+    // Model scores and the raw input object remain untouched.
+    result.status = "REVIEW PRICE EVIDENCE";
+    result.summary = summary;
+    result.discount_percent = undefined;
+    result.reasons = [priceNote, cashFlowNote, ...(yearNote ? [yearNote] : [])];
+    const unsafePriceClaim = /\b(?:underpriced|overpriced|undervalued|overvalued|price gap|market value|fair value|asking price|listing price|price premium|price discount|comparable pric(?:e|es)|median asking)\b/i;
+    for (const key of ["forecast_reasons", "neighborhood_reasons"]) {
+      result[key] = (list(source[key]) ?? []).filter(item => !unsafePriceClaim.test(item));
+    }
+    result.home_report = {
+      ...object(source.home_report),
+      recommended_action: "REVIEW",
+      recommendation_label: "Review Price Evidence",
+      investment_thesis: summary,
+      key_strengths: [],
+      key_risks: [
+        sourceCaveat,
+        "Confirm taxes, insurance, HOA fees, financing and property condition independently.",
+      ],
+    };
+    // Preserve useful modeled offer scenarios when a supported range exists.
+    // The absence of a dated comparison prevents an actionable offer verdict.
+    result.negotiation = offerUnavailable ? {
+      strategy: "Offer targets are unavailable until the underlying price evidence is supported. Review comparable sales and financing assumptions.",
+      strategy_reasons: [sourceCaveat],
+    } : {
+      ...object(source.negotiation),
+      strategy: "Illustrative offer scenarios based on the analysis inputs and available reference data. These are not verified offer recommendations or promised savings.",
+      strategy_reasons: [sourceCaveat],
+    };
+    presentationNotice = [notice, sourceCaveat].filter(Boolean).join(" ");
+    result.evidence_notice = presentationNotice;
+  }
   return {
     result: result as T & { evidence_notice?: string },
     needsScoreRefresh,
-    notice,
+    notice: presentationNotice,
+    priceLimited,
+    noSupportedValue,
+    offerUnavailable,
   };
 }
 
